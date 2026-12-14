@@ -81,6 +81,25 @@ class SameAddrGroupTest(unittest.TestCase):
         self.assertEqual(len(result), 2)
         self.assertEqual(result[0][mg.COL_중복업소수], 2)
 
+    def test_sheet_layout_moves_group_columns_and_drops_price_change(self):
+        headers = [
+            "단지명", "거래구분", "동", "층수", "면적", "가격", "가격변동", "중복업소",
+            "중개업소", "중개업소ID", "등록일자", "방향", "특기사항", "제공", "집주인",
+            "직거래", "사진 유무", "경도", "위도", "매물번호", "인증광고",
+            "묶음가격", "묶음내역",
+        ]
+        out = mg.to_sheet_layout(headers)
+        self.assertEqual(
+            out[:10],
+            ["단지명", "거래구분", "동", "층수", "면적", "가격", "중복업소",
+             "묶음가격", "묶음내역", "중개업소"],
+        )
+        self.assertNotIn("가격변동", out)
+        self.assertEqual(out[-1], "인증광고")
+        self.assertEqual(len(out), 22)
+        self.assertEqual(mg.SHEET_COL_중개업소, 9)
+        # 묶음 열이 없는 21열 줄도 같은 22열로 맞춰진다
+        self.assertEqual(len(mg.to_sheet_layout(headers[:21])), 22)
 
 if __name__ == "__main__":
     unittest.main()

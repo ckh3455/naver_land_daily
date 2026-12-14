@@ -922,6 +922,24 @@ COL_인증광고 = 20
 COL_묶음가격 = 21
 COL_묶음내역 = 22
 
+# 시트에 쓸 때의 열 순서:
+#   - '가격변동' 열은 쓰지 않는다(개별 광고 원본 보관에는 그대로 남는다).
+#   - 묶음 열 2개는 '중복업소' 바로 오른쪽에 둔다.
+# 내부 처리는 개별 광고 21열 + 묶음 2열 순서를 그대로 쓴다.
+SHEET_COLUMN_ORDER = (
+    [c for c in range(0, COL_중복업소수 + 1) if c != COL_가격변동]
+    + [COL_묶음가격, COL_묶음내역]
+    + list(range(COL_중복업소수 + 1, COL_묶음가격))
+)
+SHEET_COL_중개업소 = SHEET_COLUMN_ORDER.index(COL_중개업소)
+SHEET_CENTER_COLS = SHEET_COLUMN_ORDER.index(COL_중복업소수) + 1
+
+
+def to_sheet_layout(row):
+    """내부 순서의 한 줄(또는 헤더)을 시트 열 순서로 바꾼다."""
+    padded = list(row) + [""] * max(0, COL_묶음내역 + 1 - len(row))
+    return [padded[c] for c in SHEET_COLUMN_ORDER]
+
 COLOR_전세 = {"red": 0.996, "green": 0.910, "blue": 0.851}
 COLOR_월세 = {"red": 0.882, "green": 0.914, "blue": 0.788}
 COLOR_압구정원 = {"red": 0.812, "green": 0.886, "blue": 0.953}
@@ -1768,8 +1786,8 @@ def apply_styles_and_alignment(sheet_service, spreadsheet_id, sheet_id, infos, h
                                     "sheetId": sheet_id,
                                     "startRowIndex": start_row,
                                     "endRowIndex": end_row,
-                                    "startColumnIndex": COL_중개업소,
-                                    "endColumnIndex": COL_중개업소 + 1
+                                    "startColumnIndex": SHEET_COL_중개업소,
+                                    "endColumnIndex": SHEET_COL_중개업소 + 1
                                 },
                                 "rows": [{
                                     "values": [{
@@ -1785,7 +1803,7 @@ def apply_styles_and_alignment(sheet_service, spreadsheet_id, sheet_id, infos, h
                         })
 
         # 정렬(기존 유지)
-        align_cols = min(col_count, 8)
+        align_cols = min(col_count, SHEET_CENTER_COLS)
         if align_cols > 0:
             requests.append({
                 "repeatCell": {
@@ -1918,7 +1936,7 @@ def process_real_estate_data(spreadsheet, worksheet, sheet_service, spreadsheet_
                 spreadsheetId=spreadsheet_id,
                 range=write_range,
                 valueInputOption='USER_ENTERED',
-                body={'values': final_data_rows}
+                body={'values': [to_sheet_layout(row) for row in final_data_rows]}
             ).execute()
             print("데이터 쓰기 완료")
 
@@ -1976,7 +1994,7 @@ async def main():
         "인증광고"
     ]
     # 개별 광고 행은 위 21열 그대로 두고, 정리 단계에서 채우는 열만 시트 헤더에 덧붙인다.
-    sheet_headers = headers + ["묶음가격", "묶음내역"]
+    sheet_headers = to_sheet_layout(headers + ["묶음가격", "묶음내역"])
     # 2) 크롤링
     debug_log("=== 2단계: 크롤링 실행 ===", "STEP")
     results = []
