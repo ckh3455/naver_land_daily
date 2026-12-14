@@ -943,6 +943,7 @@ def to_sheet_layout(row):
 COLOR_전세 = {"red": 0.996, "green": 0.910, "blue": 0.851}
 COLOR_월세 = {"red": 0.882, "green": 0.914, "blue": 0.788}
 COLOR_압구정원 = {"red": 0.812, "green": 0.886, "blue": 0.953}
+COLOR_묶음 = {"red": 1.0, "green": 0.976, "blue": 0.769}  # 옅은 노랑
 COLOR_집주인_TEXT = {"red": 0.416, "green": 0.659, "blue": 0.310}
 COLOR_저빈도_TEXT = {"red": 0.800, "green": 0.000, "blue": 0.000}
 # ✅ 집주인 + (탭없음 또는 저빈도) 보라색
@@ -1332,6 +1333,108 @@ def extract_area_number(s):
     return 0
 
 # ✅ (통합) 테스트버전 성공과 동일: validCanonNames 포함 + knownCanonNames(탭존재 판정 강화)
+DISPLAY_ALIAS_SHEET_NAME = "압구정 중개업소 2"
+
+
+def build_display_alias(values):
+    """'압구정 중개업소 2' 탭 값(헤더 포함)에서 ID·중개업소명 → 실제상호(짧은 표시 이름) 매핑을 만든다."""
+    display = {"byName": {}, "byId": {}, "canonNames": set()}
+    if not values or len(values) < 2:
+        return display
+    header = [normalize(h) for h in values[0]]
+
+    def col(*names):
+        for name in names:
+            if name in header:
+                return header.index(name)
+        return -1
+
+    idx_name = col(ALIAS_HEADER_NAME)
+    idx_id = col(ALIAS_HEADER_ID, ALIAS_HEADER_ID_FALLBACK)
+    idx_canon = col(ALIAS_HEADER_CANON)
+    idx_type = col(ALIAS_HEADER_TYPE)
+    if idx_canon < 0:
+        return display
+
+    def cell(row, index):
+        return normalize(row[index]) if 0 <= index < len(row) else ""
+
+    for row in values[1:]:
+        canon = cell(row, idx_canon)
+        if not canon:
+            continue
+        name = cell(row, idx_name)
+        broker_id = cell(row, idx_id).lstrip("'")
+        if name:
+            display["byName"].setdefault(broker_name_key(name), canon)
+        if broker_id:
+            display["byId"].setdefault(broker_id, canon)
+        # 외부업소는 이름만 바꾸고 '탭에 등록된 업소'로는 치지 않는다(기존 빨간색 표시 유지)
+        if cell(row, idx_type) != ALIAS_EXTERNAL_TYPE:
+            display["canonNames"].add(canon)
+    return display
+
+
+def load_display_alias(sheet_service, spreadsheet_id):
+    try:
+        values = sheet_service.spreadsheets().values().get(
+            spreadsheetId=spreadsheet_id,
+            range=f"'{DISPLAY_ALIAS_SHEET_NAME}'!A:G"
+        ).execute().get('values', [])
+        display = build_display_alias(values)
+        print(
+            f"[표시이름] '{DISPLAY_ALIAS_SHEET_NAME}' byName={len(display['byName'])}, "
+            f"byId={len(display['byId'])}, 실제상호={len(display['canonNames'])}"
+        )
+        return display
+    except Exception as e:
+        print(f"'{DISPLAY_ALIAS_SHEET_NAME}' 매핑 로드 오류: {e}")
+        return {"byName": {}, "byId": {}, "canonNames": set()}
+
+
+def resolve_broker_display_name(alias, raw_name, raw_id):
+    """광고의 업소명·ID를 시트에 표시할 이름으로 바꾼다.
+
+    1) '압구정 중개업소 2' 탭의 실제상호(이름 → ID 순)
+    2) 없으면 기존 '압구정 중개업소' 탭 매핑을 거친 뒤, 그 결과를 다시 '2' 탭 이름으로 찾아본다
+    3) 그래도 없으면 광고의 업소명 그대로
+    """
+    display = alias.get("display") or {}
+    by_name = display.get("byName", {})
+    by_id = display.get("byId", {})
+
+    name = by_name.get(broker_name_key(raw_name)) if raw_name else None
+    if not name and raw_id:
+        name = by_id.get(str(raw_id).lstrip("'"))
+    if not name:
+        base = alias.get("byName", {}).get(broker_name_key(raw_name))
+        if not base and raw_id:
+            base = alias.get("byId", {}).get(raw_id)
+        if base:
+            name = by_name.get(broker_name_key(base), base)
+    return normalize(name or raw_name)
+
+
+def format_price_eok(text):
+    """'36억 9,000' → '36.9', '45억' → '45' (억 단위). 읽지 못하면 원문 그대로."""
+    raw = normalize(text)
+    if not raw or "/" in raw:
+        return raw
+    man = _parse_price_number(raw)
+    if man is None:
+        return raw
+    return f"{man / 10000:.4f}".rstrip("0").rstrip(".")
+
+
+def format_row_for_sheet(row):
+    """정리된 한 줄을 시트에 쓸 모양으로 바꾼다(가격은 억 단위 숫자, 월세는 원문 유지)."""
+    out = list(row)
+    trade = out[COL_거래구분] if len(out) > COL_거래구분 else ""
+    if trade != "월세" and len(out) > COL_가격:
+        out[COL_가격] = format_price_eok(out[COL_가격])
+    return to_sheet_layout(out)
+
+
 def load_brokerage_alias_maps(sheet_service, spreadsheet_id):
     by_name = {}
     by_id = {}
@@ -1417,7 +1520,15 @@ def load_brokerage_alias_maps(sheet_service, spreadsheet_id):
     except Exception as e:
         print(f"매핑 로드 오류: {e}")
 
-    return {"byName": by_name, "byId": by_id, "validCanonNames": valid_canon_names, "knownCanonNames": known_canon_names}
+    # 시트에 표시할 짧은 이름은 '압구정 중개업소 2' 탭의 실제상호를 쓴다.
+    display = load_display_alias(sheet_service, spreadsheet_id)
+    known_canon_names |= set(display.get("canonNames", set()))
+
+    return {
+        "byName": by_name, "byId": by_id,
+        "validCanonNames": valid_canon_names, "knownCanonNames": known_canon_names,
+        "display": display,
+    }
 
 
 def sort_and_group_data(rows):
@@ -1514,13 +1625,8 @@ def process_duplicate_listings(rows, alias, same_addr_info=None):
         raw_name = normalize(r[COL_중개업소] if len(r) > COL_중개업소 else "")
         raw_id = normalize(r[COL_중개업소ID] if len(r) > COL_중개업소ID else "")
 
-        display_name = alias.get("byName", {}).get(broker_name_key(raw_name))
-        if not display_name and raw_id:
-            display_name = alias.get("byId", {}).get(raw_id)
-        if not display_name:
-            display_name = raw_name
-        # 공백/특수공백 차이로 인한 "집주인/저빈도" 매칭 실패 방지
-        display_name = normalize(display_name)
+        # '압구정 중개업소 2' 탭의 실제상호로 표시(없으면 기존 매핑 → 원래 업소명)
+        display_name = resolve_broker_display_name(alias, raw_name, raw_id)
 
         owner = normalize(r[COL_집주인] if len(r) > COL_집주인 else "") == "집주인"
 
@@ -1574,9 +1680,11 @@ def process_duplicate_listings(rows, alias, same_addr_info=None):
             if prices:
                 row[COL_가격] = prices[0]
             if len(prices) >= 2:
-                row[COL_묶음가격] = f"{prices[0]}~{prices[-1]}"
+                trade = row[COL_거래구분] if len(row) > COL_거래구분 else ""
+                show = (lambda p: p) if trade == "월세" else format_price_eok
+                row[COL_묶음가격] = f"{show(prices[0])}~{show(prices[-1])}"
                 row[COL_묶음내역] = " / ".join(
-                    f"{price} {', '.join(info['가격별업소'][price])}".strip()
+                    f"{show(price)} {', '.join(info['가격별업소'][price])}".strip()
                     for price in prices
                 )
 
@@ -1588,6 +1696,7 @@ def process_duplicate_listings(rows, alias, same_addr_info=None):
             "중복여부": dup_count >= 2,
             "거래구분": row[COL_거래구분] if len(row) > COL_거래구분 else "",
             "압구정원포함": has_apgujeong_one,
+            "묶음": bool(info["묶음"]),
             "상태": info["상태"],
             "원본명": info.get("원본명", {})
         })
@@ -1685,6 +1794,9 @@ def apply_styles_and_alignment(sheet_service, spreadsheet_id, sheet_id, infos, h
             bg_color = None
             if it.get("압구정원포함"):
                 bg_color = COLOR_압구정원
+            elif it.get("묶음"):
+                # 네이버가 같은 동·호수로 묶은 광고를 합친 줄
+                bg_color = COLOR_묶음
             elif trade == "전세":
                 bg_color = COLOR_전세
             elif trade == "월세":
@@ -1936,7 +2048,7 @@ def process_real_estate_data(spreadsheet, worksheet, sheet_service, spreadsheet_
                 spreadsheetId=spreadsheet_id,
                 range=write_range,
                 valueInputOption='USER_ENTERED',
-                body={'values': [to_sheet_layout(row) for row in final_data_rows]}
+                body={'values': [format_row_for_sheet(row) for row in final_data_rows]}
             ).execute()
             print("데이터 쓰기 완료")
 

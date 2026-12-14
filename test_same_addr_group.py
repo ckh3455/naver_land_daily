@@ -40,8 +40,8 @@ class SameAddrGroupTest(unittest.TestCase):
         self.assertEqual(group[mg.COL_중복업소수], 3)
         self.assertEqual(group[mg.COL_층수], "13/15")
         self.assertEqual(group[mg.COL_가격], "79억 6,000")
-        self.assertEqual(group[mg.COL_묶음가격], "79억 6,000~85억")
-        self.assertEqual(group[mg.COL_묶음내역], "79억 6,000 솔로몬 / 85억 삼호, 고려")
+        self.assertEqual(group[mg.COL_묶음가격], "79.6~85")
+        self.assertEqual(group[mg.COL_묶음내역], "79.6 솔로몬 / 85 삼호, 고려")
         self.assertEqual(result[1][mg.COL_중개업소], "형제")
         self.assertEqual(result[1][mg.COL_묶음가격], "")
 
@@ -100,6 +100,50 @@ class SameAddrGroupTest(unittest.TestCase):
         self.assertEqual(mg.SHEET_COL_중개업소, 9)
         # 묶음 열이 없는 21열 줄도 같은 22열로 맞춰진다
         self.assertEqual(len(mg.to_sheet_layout(headers[:21])), 22)
+    def test_price_is_written_in_eok(self):
+        self.assertEqual(mg.format_price_eok("36억 9,000"), "36.9")
+        self.assertEqual(mg.format_price_eok("45억"), "45")
+        self.assertEqual(mg.format_price_eok("36억 9,500"), "36.95")
+        self.assertEqual(mg.format_price_eok("9,000"), "0.9")
+        self.assertEqual(mg.format_price_eok("1억/360만원"), "1억/360만원")
+        sale = _row("1", "고/15", "218/204m²", "36억 9,000", "가")
+        self.assertEqual(mg.format_row_for_sheet(sale)[5], "36.9")
+        rent = _row("2", "고/15", "218/204m²", "1억/360만원", "가")
+        rent[mg.COL_거래구분] = "월세"
+        self.assertEqual(mg.format_row_for_sheet(rent)[5], "1억/360만원")
+
+    def test_display_name_comes_from_second_broker_tab(self):
+        display = mg.build_display_alias([
+            ["ID", "중개업소명", "실제상호", "주소", "사무실번호", "휴대전화", "구분"],
+            ["n5458844", "(주)야베스부동산중개법인", "신-야베스", "", "", "", "압구정업소"],
+            ["m5454321", "", "한-고려", "", "", "", "압구정업소"],
+        ])
+        alias = {
+            "byName": {mg.broker_name_key("(주)솔로몬부동산중개법인"): "(주)야베스부동산중개법인"},
+            "byId": {},
+            "display": display,
+        }
+        # 이름으로 직접
+        self.assertEqual(
+            mg.resolve_broker_display_name(alias, "(주)야베스부동산중개법인", ""), "신-야베스")
+        # ID로
+        self.assertEqual(
+            mg.resolve_broker_display_name(alias, "압구정고려공인중개사사무소", "m5454321"), "한-고려")
+        # 기존 탭 매핑을 거쳐 '2' 탭 이름으로
+        self.assertEqual(
+            mg.resolve_broker_display_name(alias, "(주)솔로몬부동산중개법인", "y5181900"), "신-야베스")
+        # 어디에도 없으면 원래 이름
+        self.assertEqual(
+            mg.resolve_broker_display_name(alias, "처음보는공인중개사사무소", "x1"), "처음보는공인중개사사무소")
+        rows = [
+            _row("1", "고/15", "218/204m²", "85억", "(주)야베스부동산중개법인"),
+            _row("2", "고/15", "218/204m²", "85억", "(주)솔로몬부동산중개법인"),
+        ]
+        result = mg.process_duplicate_listings(rows, alias, {})
+        self.assertEqual(result["finalDataRows"][0][mg.COL_중개업소], "신-야베스")
+        self.assertEqual(result["finalDataRows"][0][mg.COL_중복업소수], 1)
+        self.assertFalse(result["finalDataInfos"][0]["묶음"])
+
 
 if __name__ == "__main__":
     unittest.main()
