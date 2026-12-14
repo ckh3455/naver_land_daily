@@ -810,8 +810,28 @@ class AggressiveCardScroll:
                 'error': str(e)
             }
 
+# 네이버가 같은 동·호수로 묶어 준 정보(매물번호 → 광고 수, 최저가, 최고가).
+# 시트 원본 열 구성은 그대로 두고, 같은 실행 안에서 중복통합 단계가 참조한다.
+SAME_ADDR_INFO = {}
+
+
+def remember_same_addr_info(raw_data):
+    article_no = str(raw_data.get('articleNo', '') or '').strip()
+    if not article_no:
+        return
+    count = _to_int(raw_data.get('sameAddrCnt'), 0)
+    if count < 2:
+        return
+    SAME_ADDR_INFO[article_no] = {
+        "count": count,
+        "min": str(raw_data.get('sameAddrMinPrc', '') or '').strip(),
+        "max": str(raw_data.get('sameAddrMaxPrc', '') or '').strip(),
+    }
+
+
 def format_property_data(property_data):
     raw_data = property_data.get('raw_data', {})
+    remember_same_addr_info(raw_data)
     area1 = raw_data.get('area1', '')
     area2 = raw_data.get('area2', '')
     if area1 and area2 and area1 != area2:
@@ -899,6 +919,8 @@ COL_경도 = 17
 COL_위도 = 18
 COL_매물번호 = 19
 COL_인증광고 = 20
+COL_묶음가격 = 21
+COL_묶음내역 = 22
 
 COLOR_전세 = {"red": 0.996, "green": 0.910, "blue": 0.851}
 COLOR_월세 = {"red": 0.882, "green": 0.914, "blue": 0.788}
@@ -1406,25 +1428,70 @@ def sort_and_group_data(rows):
             out.append(x["원본행"])
     return out
 
-def process_duplicate_listings(rows, alias):
+def _same_addr_group_key(row, info):
+    """네이버 묶음 서명: 같은 단지·거래·동·면적에서 광고 수와 최저·최고가가 같은 광고."""
+    parts = [
+        row[COL_단지명] if len(row) > COL_단지명 else "",
+        row[COL_거래구분] if len(row) > COL_거래구분 else "",
+        row[COL_동] if len(row) > COL_동 else "",
+        row[COL_면적] if len(row) > COL_면적 else "",
+        info["count"], info["min"], info["max"],
+    ]
+    return "SAMEADDR|" + "|".join(str(p) for p in parts)
+
+
+def _price_sort_value(text):
+    value = _parse_price_number(str(text).split("/")[0])
+    return value if value is not None else float("inf")
+
+
+def _has_exact_floor(floor_text):
+    return bool(re.match(r"^\s*\d+\s*/", str(floor_text or "")))
+
+
+def process_duplicate_listings(rows, alias, same_addr_info=None):
     """
     중복 매물 통합
-    - key 동일한 행들을 한 줄로 합치고, 중개업소를 콤마로 합침
+    - 네이버가 같은 동·호수로 묶은 광고(sameAddrCnt >= 2)는 층·가격 표기가 달라도 한 줄로 합침
+      · 가격 열에는 묶음 최저가, '묶음가격'에는 가격 범위, '묶음내역'에는 가격별 업소를 기록
+      · 묶음 서명이 같은 광고가 네이버 광고 수보다 많으면(서로 다른 호수가 겹친 경우) 묶지 않음
+    - 그 밖의 광고는 기존처럼 key 동일한 행들을 한 줄로 합치고, 중개업소를 콤마로 합침
     - 중복업소(열)는 '최종 중개업소 개수'를 모든 행에 숫자로 표시 (최소 1)
     - 중복여부(볼드 조건)는 중개업소 개수 >= 2 로만 결정
     """
+    if same_addr_info is None:
+        same_addr_info = SAME_ADDR_INFO
+
+    # 1) 네이버 묶음 후보를 먼저 센다.
+    group_key_by_index = {}
+    group_sizes = {}
+    for index, r in enumerate(rows):
+        article_no = normalize(r[COL_매물번호] if len(r) > COL_매물번호 else "")
+        info = same_addr_info.get(str(article_no)) if article_no else None
+        if not info or info.get("count", 0) < 2:
+            continue
+        group_key = _same_addr_group_key(r, info)
+        group_key_by_index[index] = (group_key, info)
+        group_sizes[group_key] = group_sizes.get(group_key, 0) + 1
+
     item_map = {}
     infos = []
 
-    for r in rows:
-        key_parts = [
-            r[COL_단지명] if len(r) > COL_단지명 else "",
-            r[COL_거래구분] if len(r) > COL_거래구분 else "",
-            r[COL_동] if len(r) > COL_동 else "",
-            r[COL_층수] if len(r) > COL_층수 else "",
-            r[COL_가격] if len(r) > COL_가격 else ""
-        ]
-        key = "|".join(str(p) for p in key_parts)
+    for index, r in enumerate(rows):
+        grouped = group_key_by_index.get(index)
+        if grouped and 2 <= group_sizes[grouped[0]] <= grouped[1]["count"]:
+            key = grouped[0]
+            is_group = True
+        else:
+            key_parts = [
+                r[COL_단지명] if len(r) > COL_단지명 else "",
+                r[COL_거래구분] if len(r) > COL_거래구분 else "",
+                r[COL_동] if len(r) > COL_동 else "",
+                r[COL_층수] if len(r) > COL_층수 else "",
+                r[COL_가격] if len(r) > COL_가격 else ""
+            ]
+            key = "|".join(str(p) for p in key_parts)
+            is_group = False
 
         raw_name = normalize(r[COL_중개업소] if len(r) > COL_중개업소 else "")
         raw_id = normalize(r[COL_중개업소ID] if len(r) > COL_중개업소ID else "")
@@ -1443,14 +1510,27 @@ def process_duplicate_listings(rows, alias):
             item_map[key] = {
                 "대표행": r.copy() if isinstance(r, list) else list(r),
                 "상태": {},
-                "원본명": {}
+                "원본명": {},
+                "묶음": is_group,
+                "가격별업소": {},
+                "정확층": "",
             }
 
+        entry = item_map[key]
         if display_name:
-            prev = item_map[key]["상태"].get(display_name, False)
-            item_map[key]["상태"][display_name] = prev or owner
+            prev = entry["상태"].get(display_name, False)
+            entry["상태"][display_name] = prev or owner
             # 원본 중개업소명 저장(빨간색 체크용)
-            item_map[key]["원본명"][display_name] = raw_name
+            entry["원본명"][display_name] = raw_name
+
+        if is_group:
+            price_text = normalize(r[COL_가격] if len(r) > COL_가격 else "")
+            names_for_price = entry["가격별업소"].setdefault(price_text, [])
+            if display_name and display_name not in names_for_price:
+                names_for_price.append(display_name)
+            floor_text = normalize(r[COL_층수] if len(r) > COL_층수 else "")
+            if not entry["정확층"] and _has_exact_floor(floor_text):
+                entry["정확층"] = floor_text
 
     for key, info in item_map.items():
         row = info["대표행"]
@@ -1459,15 +1539,28 @@ def process_duplicate_listings(rows, alias):
         dup_count = max(1, len(names))
 
         # 길이 보정
-        while len(row) <= COL_중개업소:
-            row.append("")
-        while len(row) <= COL_중복업소수:
+        while len(row) <= COL_묶음내역:
             row.append("")
 
         row[COL_가격변동] = ""
         # ✅ 모든 행에 숫자 표시(1 이상)
         row[COL_중복업소수] = dup_count
         row[COL_중개업소] = ", ".join(names)
+        row[COL_묶음가격] = ""
+        row[COL_묶음내역] = ""
+
+        if info["묶음"]:
+            prices = sorted(info["가격별업소"].keys(), key=_price_sort_value)
+            if info["정확층"]:
+                row[COL_층수] = info["정확층"]
+            if prices:
+                row[COL_가격] = prices[0]
+            if len(prices) >= 2:
+                row[COL_묶음가격] = f"{prices[0]}~{prices[-1]}"
+                row[COL_묶음내역] = " / ".join(
+                    f"{price} {', '.join(info['가격별업소'][price])}".strip()
+                    for price in prices
+                )
 
         has_apgujeong_one = any("압구정원" in n for n in names)
 
@@ -1764,7 +1857,7 @@ def process_real_estate_data(spreadsheet, worksheet, sheet_service, spreadsheet_
         last_row = len(values)
         print(f"마지막 행: {last_row}")
 
-        header_col_count = 21
+        header_col_count = 23
 
         # ✅ (통합) validCanonNames + knownCanonNames 포함
         alias = load_brokerage_alias_maps(sheet_service, spreadsheet_id)
@@ -1880,7 +1973,7 @@ async def main():
         "등록일자", "방향", "특기사항",
         "제공", "집주인", "직거래",
         "사진 유무", "경도", "위도", "매물번호",
-        "인증광고"
+        "인증광고", "묶음가격", "묶음내역"
     ]
     # 2) 크롤링
     debug_log("=== 2단계: 크롤링 실행 ===", "STEP")

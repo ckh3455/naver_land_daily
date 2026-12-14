@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   runner-diagnostic:
-    runs-on: [self-hosted, windows]
+    runs-on: [self-hosted, windows, home]
     timeout-minutes: 15
 
     env:
@@ -83,17 +83,12 @@ jobs:
           & $env:PYTHON_EXE -m playwright install chromium
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: 동일매물 묶음 진단 (시트 미변경)
+      - name: 중개업소 상세정보 로직 테스트
         shell: powershell
         run: |
-          & $env:PYTHON_EXE diag_same_addr.py
+          & $env:PYTHON_EXE -m unittest -v test_broker_contacts.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: 진단 결과 업로드
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: diag-same-addr-${{ github.run_number }}
-          path: diag_same_addr.json
-          if-no-files-found: warn
-          retention-days: 7
+      - name: 테스트 완료
+        shell: powershell
+        run: Write-Host "HOME Windows Runner test passed"
