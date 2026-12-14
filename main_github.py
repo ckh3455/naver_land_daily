@@ -922,17 +922,23 @@ COL_인증광고 = 20
 COL_묶음가격 = 21
 COL_묶음내역 = 22
 
-# 시트에 쓸 때의 열 순서:
+# 시트에 쓸 때의 열 순서(사용자와 시트에서 직접 확정한 양식):
+#   단지명·거래구분·동·층수·면적·가격·묶음가격·묶음내역·중개업소·등록일자·중복업소·방향·…·인증광고·중개업소ID
 #   - '가격변동' 열은 쓰지 않는다(개별 광고 원본 보관에는 그대로 남는다).
-#   - 묶음 열 2개는 '중복업소' 바로 오른쪽에 둔다.
+#   - '중개업소ID'는 맨 오른쪽에 둔다.
 # 내부 처리는 개별 광고 21열 + 묶음 2열 순서를 그대로 쓴다.
-SHEET_COLUMN_ORDER = (
-    [c for c in range(0, COL_중복업소수 + 1) if c != COL_가격변동]
-    + [COL_묶음가격, COL_묶음내역]
-    + list(range(COL_중복업소수 + 1, COL_묶음가격))
-)
+SHEET_COLUMN_ORDER = [
+    COL_단지명, COL_거래구분, COL_동, COL_층수, COL_면적, COL_가격,
+    COL_묶음가격, COL_묶음내역, COL_중개업소, COL_등록일자, COL_중복업소수,
+    COL_방향, COL_특기사항, COL_제공, COL_집주인, COL_직거래, COL_사진유무,
+    COL_경도, COL_위도, COL_매물번호, COL_인증광고, COL_중개업소ID,
+]
 SHEET_COL_중개업소 = SHEET_COLUMN_ORDER.index(COL_중개업소)
-SHEET_CENTER_COLS = SHEET_COLUMN_ORDER.index(COL_중복업소수) + 1
+SHEET_COL_묶음가격 = SHEET_COLUMN_ORDER.index(COL_묶음가격)
+SHEET_COL_묶음내역 = SHEET_COLUMN_ORDER.index(COL_묶음내역)
+SHEET_COL_중복업소 = SHEET_COLUMN_ORDER.index(COL_중복업소수)
+# 가운데 정렬: 단지명~묶음가격, 그리고 중복업소
+SHEET_CENTER_COLS = SHEET_COL_묶음가격 + 1
 
 
 def to_sheet_layout(row):
@@ -1578,6 +1584,52 @@ def _has_exact_floor(floor_text):
     return bool(re.match(r"^\s*\d+\s*/", str(floor_text or "")))
 
 
+def format_group_detail(group_items):
+    """[(가격, [업소…]), …] → '36.9 가 / 49 나, 다'"""
+    return " / ".join(
+        f"{price} {', '.join(names)}".strip() for price, names in group_items
+    )
+
+
+# 업소명 글자색 순위: 보라(집주인+미등록·저빈도) → 초록(집주인) → 일반 → 빨강(미등록·저빈도)
+BROKER_RANK_PURPLE, BROKER_RANK_GREEN, BROKER_RANK_NORMAL, BROKER_RANK_RED = 0, 1, 2, 3
+
+
+def classify_broker_name(name, owner_by_name, valid_canon, brokerage_counts):
+    """업소 표시 이름의 (순위, 글자색)을 돌려준다. 글자색이 None이면 기본 검정."""
+    was_owner = bool(owner_by_name.get(name, False))
+    not_in_canon = name not in valid_canon
+    low = brokerage_counts.get(name, 0) <= LOW_FREQUENCY_THRESHOLD
+    if was_owner and (not_in_canon or low):
+        return BROKER_RANK_PURPLE, COLOR_집주인_저빈도_TEXT
+    if was_owner:
+        return BROKER_RANK_GREEN, COLOR_집주인_TEXT
+    if not_in_canon or low:
+        return BROKER_RANK_RED, COLOR_저빈도_TEXT
+    return BROKER_RANK_NORMAL, None
+
+
+def order_and_color_brokers(names, owner_by_name, valid_canon, brokerage_counts):
+    """업소들을 보라 → 초록 → 일반 → 빨강 순으로 세우고 (이름, 글자색) 목록을 돌려준다."""
+    classified = [
+        (classify_broker_name(n, owner_by_name, valid_canon, brokerage_counts), n)
+        for n in names
+    ]
+    classified.sort(key=lambda item: item[0][0])  # 안정 정렬: 같은 색 안에서는 원래 순서
+    return [(name, rank_color[1]) for rank_color, name in classified]
+
+
+def build_colored_text(parts):
+    """[(글자, 글자색 또는 None), …]을 이어 붙여 (문자열, 색 구간 목록)을 만든다."""
+    text = ""
+    segments = []
+    for chunk, color in parts:
+        if color and chunk:
+            segments.append({"start": len(text), "end": len(text) + len(chunk), "color": color})
+        text += chunk
+    return text, segments
+
+
 def process_duplicate_listings(rows, alias, same_addr_info=None):
     """
     중복 매물 통합
@@ -1673,6 +1725,7 @@ def process_duplicate_listings(rows, alias, same_addr_info=None):
         row[COL_묶음가격] = ""
         row[COL_묶음내역] = ""
 
+        group_items = []
         if info["묶음"]:
             prices = sorted(info["가격별업소"].keys(), key=_price_sort_value)
             if info["정확층"]:
@@ -1683,10 +1736,11 @@ def process_duplicate_listings(rows, alias, same_addr_info=None):
                 trade = row[COL_거래구분] if len(row) > COL_거래구분 else ""
                 show = (lambda p: p) if trade == "월세" else format_price_eok
                 row[COL_묶음가격] = f"{show(prices[0])}~{show(prices[-1])}"
-                row[COL_묶음내역] = " / ".join(
-                    f"{show(price)} {', '.join(info['가격별업소'][price])}".strip()
-                    for price in prices
-                )
+                # 가격이 싼 순서대로 (가격, 업소들)
+                group_items = [
+                    (show(price), list(info['가격별업소'][price])) for price in prices
+                ]
+                row[COL_묶음내역] = format_group_detail(group_items)
 
         has_apgujeong_one = any("압구정원" in n for n in names)
 
@@ -1697,6 +1751,7 @@ def process_duplicate_listings(rows, alias, same_addr_info=None):
             "거래구분": row[COL_거래구분] if len(row) > COL_거래구분 else "",
             "압구정원포함": has_apgujeong_one,
             "묶음": bool(info["묶음"]),
+            "묶음내역항목": group_items,
             "상태": info["상태"],
             "원본명": info.get("원본명", {})
         })
@@ -1794,9 +1849,6 @@ def apply_styles_and_alignment(sheet_service, spreadsheet_id, sheet_id, infos, h
             bg_color = None
             if it.get("압구정원포함"):
                 bg_color = COLOR_압구정원
-            elif it.get("묶음"):
-                # 네이버가 같은 동·호수로 묶은 광고를 합친 줄
-                bg_color = COLOR_묶음
             elif trade == "전세":
                 bg_color = COLOR_전세
             elif trade == "월세":
@@ -1843,76 +1895,84 @@ def apply_styles_and_alignment(sheet_service, spreadsheet_id, sheet_id, infos, h
                     }
                 })
 
-            # 중개업소 컬럼 부분색 적용
-            if len(row) > COL_중개업소:
+            # 네이버 묶음으로 합친 줄: 묶음가격·묶음내역 두 칸만 옅은 노랑
+            if it.get("묶음"):
+                requests.append({
+                    "repeatCell": {
+                        "range": {
+                            "sheetId": sheet_id,
+                            "startRowIndex": start_row,
+                            "endRowIndex": end_row,
+                            "startColumnIndex": SHEET_COL_묶음가격,
+                            "endColumnIndex": SHEET_COL_묶음내역 + 1
+                        },
+                        "cell": {"userEnteredFormat": {"backgroundColor": COLOR_묶음}},
+                        "fields": "userEnteredFormat.backgroundColor"
+                    }
+                })
+
+            def _write_colored_cell(col_index, text, segments):
+                requests.append({
+                    "updateCells": {
+                        "range": {
+                            "sheetId": sheet_id,
+                            "startRowIndex": start_row,
+                            "endRowIndex": end_row,
+                            "startColumnIndex": col_index,
+                            "endColumnIndex": col_index + 1
+                        },
+                        "rows": [{
+                            "values": [{
+                                "userEnteredValue": {"stringValue": text},
+                                "textFormatRuns": _make_text_format_runs(text, segments),
+                                "userEnteredFormat": {
+                                    "textFormat": {"foregroundColor": DEFAULT_BLACK}
+                                }
+                            }]
+                        }],
+                        "fields": "userEnteredValue,textFormatRuns,userEnteredFormat.textFormat.foregroundColor"
+                    }
+                })
+
+            # 중개업소·묶음내역 컬럼: 업소 순서(보라→초록→일반→빨강)와 부분색 적용
+            if len(row) > COL_중개업소 and complex_name not in EXCLUDED_COMPLEXES:
                 joined = str(row[COL_중개업소] or "")
+                # ✅ 탭 존재 판정은 knownCanonNames(없으면 validCanonNames fallback)
+                valid_canon = alias.get("knownCanonNames", alias.get("validCanonNames", set()))
+                owner_by_name = it.get("상태", {})
 
-                if joined and complex_name not in EXCLUDED_COMPLEXES:
-                    segments = []
-                    # ✅ 탭 존재 판정은 knownCanonNames(없으면 validCanonNames fallback)
-                    valid_canon = alias.get("knownCanonNames", alias.get("validCanonNames", set()))
+                names = [normalize(token) for token in joined.split(",")]
+                names = [n for n in names if n]
+                if names:
+                    ordered = order_and_color_brokers(names, owner_by_name, valid_canon, brokerage_counts)
+                    parts = []
+                    for position, (name, color) in enumerate(ordered):
+                        if position:
+                            parts.append((", ", None))
+                        parts.append((name, color))
+                    text, segments = build_colored_text(parts)
+                    if segments or text != joined:
+                        _write_colored_cell(SHEET_COL_중개업소, text, segments)
 
-                    # joined에서 콤마 단위 토큰의 "실제 위치"를 얻어 정확히 부분색을 적용한다.
-                    # (normalize()된 문자열을 find()로 찾지 않기 때문에 공백/특수공백 차이로 인한 누락을 방지)
-                    for mm in re.finditer(r"[^,]+", joined):
-                        token = mm.group(0)
-
-                        # 토큰 내부의 좌/우 공백을 제외한 실제 이름 구간 계산
-                        left_ws = len(token) - len(token.lstrip())
-                        right_ws = len(token) - len(token.rstrip())
-                        name_raw = token.strip()
-                        name = normalize(name_raw)
-                        if not name:
-                            continue
-
-                        start = mm.start() + left_ws
-                        end = mm.end() - right_ws
-
-                        was_owner = it.get("상태", {}).get(name, False)
-
-                        not_in_canon = name not in valid_canon
-                        low = brokerage_counts.get(name, 0) <= LOW_FREQUENCY_THRESHOLD
-
-                        # ✅ 우선순위:
-                        # 1) 집주인 + (탭없음 또는 저빈도) => 보라
-                        # 2) 집주인 => 초록
-                        # 3) (탭없음 또는 저빈도) => 빨강
-                        if was_owner and (not_in_canon or low):
-                            color = COLOR_집주인_저빈도_TEXT
-                        elif was_owner:
-                            color = COLOR_집주인_TEXT
-                        elif not_in_canon or low:
-                            color = COLOR_저빈도_TEXT
-                        else:
-                            color = None
-
-                        if color and 0 <= start < end <= len(joined):
-                            segments.append({"start": start, "end": end, "color": color})
-
-                    if segments:
-                        text_runs = _make_text_format_runs(joined, segments)
-
-                        requests.append({
-                            "updateCells": {
-                                "range": {
-                                    "sheetId": sheet_id,
-                                    "startRowIndex": start_row,
-                                    "endRowIndex": end_row,
-                                    "startColumnIndex": SHEET_COL_중개업소,
-                                    "endColumnIndex": SHEET_COL_중개업소 + 1
-                                },
-                                "rows": [{
-                                    "values": [{
-                                        "userEnteredValue": {"stringValue": joined},
-                                        "textFormatRuns": text_runs,
-                                        "userEnteredFormat": {
-                                            "textFormat": {"foregroundColor": DEFAULT_BLACK}
-                                        }
-                                    }]
-                                }],
-                                "fields": "userEnteredValue,textFormatRuns,userEnteredFormat.textFormat.foregroundColor"
-                            }
-                        })
+                group_items = it.get("묶음내역항목") or []
+                if group_items:
+                    parts = []
+                    for item_index, (price, item_names) in enumerate(group_items):
+                        if item_index:
+                            parts.append((" / ", None))
+                        parts.append((f"{price} ", None))
+                        ordered = order_and_color_brokers(
+                            [normalize(n) for n in item_names if normalize(n)],
+                            owner_by_name, valid_canon, brokerage_counts,
+                        )
+                        for position, (name, color) in enumerate(ordered):
+                            if position:
+                                parts.append((", ", None))
+                            parts.append((name, color))
+                    text, segments = build_colored_text(parts)
+                    current = str(row[COL_묶음내역] if len(row) > COL_묶음내역 else "")
+                    if segments or text != current:
+                        _write_colored_cell(SHEET_COL_묶음내역, text, segments)
 
         # 정렬(기존 유지)
         align_cols = min(col_count, SHEET_CENTER_COLS)
@@ -1925,6 +1985,19 @@ def apply_styles_and_alignment(sheet_service, spreadsheet_id, sheet_id, infos, h
                         "endRowIndex": header_row + row_count,
                         "startColumnIndex": 0,
                         "endColumnIndex": align_cols
+                    },
+                    "cell": {"userEnteredFormat": {"horizontalAlignment": "CENTER"}},
+                    "fields": "userEnteredFormat.horizontalAlignment"
+                }
+            })
+            requests.append({
+                "repeatCell": {
+                    "range": {
+                        "sheetId": sheet_id,
+                        "startRowIndex": header_row,
+                        "endRowIndex": header_row + row_count,
+                        "startColumnIndex": SHEET_COL_중복업소,
+                        "endColumnIndex": SHEET_COL_중복업소 + 1
                     },
                     "cell": {"userEnteredFormat": {"horizontalAlignment": "CENTER"}},
                     "fields": "userEnteredFormat.horizontalAlignment"

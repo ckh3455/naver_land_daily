@@ -81,7 +81,7 @@ class SameAddrGroupTest(unittest.TestCase):
         self.assertEqual(len(result), 2)
         self.assertEqual(result[0][mg.COL_중복업소수], 2)
 
-    def test_sheet_layout_moves_group_columns_and_drops_price_change(self):
+    def test_sheet_layout_matches_agreed_column_order(self):
         headers = [
             "단지명", "거래구분", "동", "층수", "면적", "가격", "가격변동", "중복업소",
             "중개업소", "중개업소ID", "등록일자", "방향", "특기사항", "제공", "집주인",
@@ -89,17 +89,15 @@ class SameAddrGroupTest(unittest.TestCase):
             "묶음가격", "묶음내역",
         ]
         out = mg.to_sheet_layout(headers)
-        self.assertEqual(
-            out[:10],
-            ["단지명", "거래구분", "동", "층수", "면적", "가격", "중복업소",
-             "묶음가격", "묶음내역", "중개업소"],
-        )
+        self.assertEqual(out, [
+            "단지명", "거래구분", "동", "층수", "면적", "가격", "묶음가격", "묶음내역",
+            "중개업소", "등록일자", "중복업소", "방향", "특기사항", "제공", "집주인",
+            "직거래", "사진 유무", "경도", "위도", "매물번호", "인증광고", "중개업소ID",
+        ])
         self.assertNotIn("가격변동", out)
-        self.assertEqual(out[-1], "인증광고")
-        self.assertEqual(len(out), 22)
-        self.assertEqual(mg.SHEET_COL_중개업소, 9)
         # 묶음 열이 없는 21열 줄도 같은 22열로 맞춰진다
         self.assertEqual(len(mg.to_sheet_layout(headers[:21])), 22)
+
     def test_price_is_written_in_eok(self):
         self.assertEqual(mg.format_price_eok("36억 9,000"), "36.9")
         self.assertEqual(mg.format_price_eok("45억"), "45")
@@ -143,6 +141,73 @@ class SameAddrGroupTest(unittest.TestCase):
         self.assertEqual(result["finalDataRows"][0][mg.COL_중개업소], "신-야베스")
         self.assertEqual(result["finalDataRows"][0][mg.COL_중복업소수], 1)
         self.assertFalse(result["finalDataInfos"][0]["묶음"])
+
+    def test_broker_order_is_purple_green_normal_red(self):
+        owner = {"초록": True, "보라": True}
+        valid = {"초록", "일반"}
+        counts = {"초록": 10, "일반": 10, "보라": 1, "빨강": 1}
+        ordered = mg.order_and_color_brokers(["빨강", "일반", "초록", "보라"], owner, valid, counts)
+        self.assertEqual([n for n, _ in ordered], ["보라", "초록", "일반", "빨강"])
+        self.assertEqual(ordered[0][1], mg.COLOR_집주인_저빈도_TEXT)
+        self.assertEqual(ordered[1][1], mg.COLOR_집주인_TEXT)
+        self.assertIsNone(ordered[2][1])
+        self.assertEqual(ordered[3][1], mg.COLOR_저빈도_TEXT)
+
+    def test_styles_colour_group_cells_only_and_reorder_names(self):
+        class _Fake:
+            def __init__(self):
+                self.requests = []
+            def spreadsheets(self):
+                return self
+            def batchUpdate(self, spreadsheetId, body):
+                self.requests.extend(body["requests"])
+                return self
+            def execute(self):
+                return {}
+
+        info = {str(i): {"count": 3, "min": "45억", "max": "46억"} for i in (1, 2, 3)}
+        rows = [
+            _row("1", "저/14", "112/105m²", "46억", "일반업소"),
+            _row("2", "저/14", "112/105m²", "46억", "집주인업소"),
+            _row("3", "저/14", "112/105m²", "45억", "빨강업소"),
+        ]
+        rows[1][mg.COL_집주인] = "집주인"
+        rows[0][mg.COL_거래구분] = rows[1][mg.COL_거래구분] = rows[2][mg.COL_거래구분] = "전세"
+        result = mg.process_duplicate_listings(rows, ALIAS, info)
+        infos = result["finalDataInfos"]
+        self.assertEqual(infos[0]["묶음내역항목"], [("45", ["빨강업소"]), ("46", ["일반업소", "집주인업소"])])
+
+        fake = _Fake()
+        alias = {"knownCanonNames": {"일반업소", "집주인업소"}}
+        counts = {"일반업소": 10, "집주인업소": 10, "빨강업소": 1}
+        mg.apply_styles_and_alignment(fake, "sid", 1, infos, 1, 23, counts, alias)
+
+        backgrounds = [
+            (r["repeatCell"]["range"]["startColumnIndex"], r["repeatCell"]["range"]["endColumnIndex"],
+             r["repeatCell"]["cell"]["userEnteredFormat"].get("backgroundColor"))
+            for r in fake.requests
+            if "repeatCell" in r and "backgroundColor" in r["repeatCell"]["fields"]
+        ]
+        # 줄 전체는 전세 색, 묶음가격·묶음내역 두 칸만 노랑
+        self.assertIn((0, 23, mg.COLOR_전세), backgrounds)
+        self.assertIn((mg.SHEET_COL_묶음가격, mg.SHEET_COL_묶음내역 + 1, mg.COLOR_묶음), backgrounds)
+        self.assertNotIn((0, 23, mg.COLOR_묶음), backgrounds)
+
+        cells = {
+            r["updateCells"]["range"]["startColumnIndex"]:
+                r["updateCells"]["rows"][0]["values"][0]
+            for r in fake.requests if "updateCells" in r
+        }
+        broker_cell = cells[mg.SHEET_COL_중개업소]
+        self.assertEqual(broker_cell["userEnteredValue"]["stringValue"], "집주인업소, 일반업소, 빨강업소")
+        self.assertEqual(broker_cell["textFormatRuns"][0]["format"]["foregroundColor"], mg.COLOR_집주인_TEXT)
+        detail_cell = cells[mg.SHEET_COL_묶음내역]
+        self.assertEqual(detail_cell["userEnteredValue"]["stringValue"], "45 빨강업소 / 46 집주인업소, 일반업소")
+        colours = [run["format"]["foregroundColor"] for run in detail_cell["textFormatRuns"]]
+        self.assertIn(mg.COLOR_저빈도_TEXT, colours)
+        self.assertIn(mg.COLOR_집주인_TEXT, colours)
+        for run in detail_cell["textFormatRuns"]:
+            self.assertLess(run["startIndex"], len(detail_cell["userEnteredValue"]["stringValue"]))
 
 
 if __name__ == "__main__":
