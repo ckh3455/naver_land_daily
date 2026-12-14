@@ -1973,8 +1973,10 @@ async def main():
         "등록일자", "방향", "특기사항",
         "제공", "집주인", "직거래",
         "사진 유무", "경도", "위도", "매물번호",
-        "인증광고", "묶음가격", "묶음내역"
+        "인증광고"
     ]
+    # 개별 광고 행은 위 21열 그대로 두고, 정리 단계에서 채우는 열만 시트 헤더에 덧붙인다.
+    sheet_headers = headers + ["묶음가격", "묶음내역"]
     # 2) 크롤링
     debug_log("=== 2단계: 크롤링 실행 ===", "STEP")
     results = []
@@ -2097,9 +2099,15 @@ async def main():
             f"(최소 {min_successful}), 매물 {total_properties}건 (최소 {min_total})"
         )
 
+    if not all_rows:
+        raise RuntimeError(
+            f"수집 매물은 {total_properties}건인데 시트에 기록할 행이 0건입니다. "
+            "기존 시트를 지우지 않고 중단합니다."
+        )
+
     debug_log("수집 검증 통과. 기존 시트를 교체합니다.", "SUCCESS")
     worksheet.clear()
-    worksheet.append_row(headers)
+    worksheet.append_row(sheet_headers)
     # API 요청 수를 줄이기 위해 단지별 쓰기 대신 최대 500행씩 일괄 기록
     for start in range(0, len(all_rows), 500):
         worksheet.append_rows(all_rows[start:start + 500], value_input_option='RAW')
