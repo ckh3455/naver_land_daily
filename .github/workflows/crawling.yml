@@ -26,7 +26,6 @@ jobs:
       PYTHONIOENCODING: "utf-8"
       NAVER_COLLECTION_MODE: "browser"
       NAVER_CAPTURE_EXTENSION_ID: "mmljgocnhpgbdbfophocodcmlcdnfdkc"
-      BROWSER_CAPTURE_DIR: '${{ runner.workspace }}\browser_capture_output'
       MIN_SUCCESSFUL_COMPLEXES: "21"  # 수집 23개 단지 중 최대 2곳 실패 허용
       MIN_TOTAL_PROPERTIES: "100"
       NAVER_SHARED_DRIVE_ID: "0APa-MWwUseXzUk9PVA"
@@ -56,6 +55,8 @@ jobs:
             "NAVER_CAPTURE_EXTENSION_ID=$($config.extension_id)" |
               Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           }
+          $captureDir = Join-Path (Split-Path $env:GITHUB_WORKSPACE -Parent) 'browser_capture_output'
+          "BROWSER_CAPTURE_DIR=$captureDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           Write-Host "실행 PC: $env:COMPUTERNAME / Runner: $env:RUNNER_NAME"
 
       - name: Python 환경 확인
