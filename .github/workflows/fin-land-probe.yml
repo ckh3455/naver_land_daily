@@ -1,0 +1,81 @@
+name: 새 네이버 부동산 점검 (미성1차 1개 단지, 시트 접속 없음)
+
+on:
+  push:
+    branches: [claude/fin-land-probe]
+    paths: [fin_land_probe.py, .github/workflows/fin-land-probe.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: naver-land-daily
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    runs-on: [self-hosted, windows, home]
+    timeout-minutes: 8
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
+
+    steps:
+      - name: 코드 체크아웃
+        uses: actions/checkout@v4
+
+      - name: Python 환경 확인
+        shell: powershell
+        run: |
+          $pythonCandidates = @(
+            "C:\Python311\python.exe",
+            "C:\ProgramData\anaconda3\python.exe"
+          )
+          $python = $pythonCandidates |
+            Where-Object { Test-Path $_ } |
+            Select-Object -First 1
+          if (!$python) {
+            Write-Error "지원되는 Python을 찾을 수 없습니다."
+            exit 1
+          }
+
+          if ($python -like "C:\ProgramData\anaconda3\*") {
+            $condaRoot = Split-Path $python
+            $condaPaths = @(
+              $condaRoot,
+              "$condaRoot\Scripts",
+              "$condaRoot\Library\bin"
+            )
+            $env:PATH = (($condaPaths -join ";") + ";" + $env:PATH)
+            $condaPaths | ForEach-Object {
+              $_ | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+            }
+            "CONDA_DLL_SEARCH_MODIFICATION_ENABLE=1" |
+              Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          }
+
+          "PYTHON_EXE=$python" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          Write-Host "Python executable: $python"
+          & $python --version
+          & $python -c "import ssl; print('SSL:', ssl.OPENSSL_VERSION)"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Chromium 확인
+        shell: powershell
+        run: |
+          & $env:PYTHON_EXE -m playwright install chromium
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: 미성1차 점검
+        shell: powershell
+        run: |
+          & $env:PYTHON_EXE fin_land_probe.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: 결과 업로드
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fin-land-probe-${{ github.run_number }}
+          path: probe_out
+          retention-days: 3
