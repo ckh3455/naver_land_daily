@@ -341,6 +341,7 @@ class AggressiveCardScroll:
         self.api_responses = []
         self.more_data = True
         self.collect_broker_details_enabled = collect_broker_details
+        self.last_status = None
 
     # --------------------------------------------------------------------
     # ✅ 접속(네트워크) 부분만 수정:
@@ -443,7 +444,8 @@ class AggressiveCardScroll:
         for i in range(1, attempts + 1):
             try:
                 debug_log(f"[GOTO] {url} (try {i}/{attempts})", "DEBUG")
-                await self.page.goto(url, wait_until=wait_until, timeout=timeout)
+                response = await self.page.goto(url, wait_until=wait_until, timeout=timeout)
+                self.last_status = response.status if response else None
                 return True
             except Exception as e:
                 last_err = e
@@ -451,6 +453,29 @@ class AggressiveCardScroll:
                 # 점진적 backoff
                 await asyncio.sleep(min(2 * i, 10))
         raise last_err
+
+    async def wait_for_listing_container(self, timeout=10000):
+        """매물 목록이 뜰 때까지 기다리고, 끝내 안 뜨면 원인을 알 수 있게 화면 상태를 남긴다."""
+        try:
+            await self.page.wait_for_selector(
+                '.item_list--article', state='attached', timeout=timeout
+            )
+            return True
+        except Exception:
+            pass
+        try:
+            title = await self.page.title()
+            text = await self.page.evaluate(
+                "() => (document.body?.innerText || '').replace(/\\s+/g, ' ').slice(0, 200)"
+            )
+        except Exception as e:
+            title, text = "", f"화면 읽기 실패: {e}"
+        debug_log(
+            f"매물 목록이 {timeout / 1000:.0f}초 안에 나타나지 않음 | "
+            f"HTTP {self.last_status} | 주소 {self.page.url} | 제목 '{title}' | 화면 '{text}'",
+            "ERROR"
+        )
+        return False
 
     async def navigate_to_complex_page(self):
         debug_log("=== 단지 페이지 이동 시작 ===", "STEP")
@@ -486,6 +511,7 @@ class AggressiveCardScroll:
                 )
             except:
                 pass
+            await self.wait_for_listing_container()
         except Exception as e:
             debug_log(f"페이지 로드 실패: {str(e)}", "ERROR")
             raise
@@ -921,29 +947,35 @@ COL_매물번호 = 19
 COL_인증광고 = 20
 COL_묶음가격 = 21
 COL_묶음내역 = 22
+COL_인증가격 = 23
+COL_인증업소 = 24
 
 # 시트에 쓸 때의 열 순서(사용자와 시트에서 직접 확정한 양식):
-#   단지명·거래구분·동·층수·면적·가격·묶음가격·묶음내역·중개업소·등록일자·중복업소·방향·…·인증광고·중개업소ID
+#   단지명·거래구분·동·층수·면적·가격·묶음가격·묶음내역·인증가격·인증업소·중개업소·등록일자·중복업소·방향·…·인증광고·중개업소ID
 #   - '가격변동' 열은 쓰지 않는다(개별 광고 원본 보관에는 그대로 남는다).
 #   - '중개업소ID'는 맨 오른쪽에 둔다.
-# 내부 처리는 개별 광고 21열 + 묶음 2열 순서를 그대로 쓴다.
+#   - '인증가격'은 집주인 인증을 받은 광고의 최저가, '인증업소'는 그 광고를 올린 업소다.
+#     인증 광고의 가격이 여럿이면 '인증업소'에 '55 가, 나 / 59 다'처럼 가격별로 적는다.
+# 내부 처리는 개별 광고 21열 + 묶음 2열 + 인증 2열 순서를 그대로 쓴다.
 SHEET_COLUMN_ORDER = [
     COL_단지명, COL_거래구분, COL_동, COL_층수, COL_면적, COL_가격,
-    COL_묶음가격, COL_묶음내역, COL_중개업소, COL_등록일자, COL_중복업소수,
+    COL_묶음가격, COL_묶음내역, COL_인증가격, COL_인증업소,
+    COL_중개업소, COL_등록일자, COL_중복업소수,
     COL_방향, COL_특기사항, COL_제공, COL_집주인, COL_직거래, COL_사진유무,
     COL_경도, COL_위도, COL_매물번호, COL_인증광고, COL_중개업소ID,
 ]
 SHEET_COL_중개업소 = SHEET_COLUMN_ORDER.index(COL_중개업소)
 SHEET_COL_묶음가격 = SHEET_COLUMN_ORDER.index(COL_묶음가격)
 SHEET_COL_묶음내역 = SHEET_COLUMN_ORDER.index(COL_묶음내역)
+SHEET_COL_인증가격 = SHEET_COLUMN_ORDER.index(COL_인증가격)
 SHEET_COL_중복업소 = SHEET_COLUMN_ORDER.index(COL_중복업소수)
-# 가운데 정렬: 단지명~묶음가격, 그리고 중복업소
+# 가운데 정렬: 단지명~묶음가격, 그리고 인증가격·중복업소
 SHEET_CENTER_COLS = SHEET_COL_묶음가격 + 1
 
 
 def to_sheet_layout(row):
     """내부 순서의 한 줄(또는 헤더)을 시트 열 순서로 바꾼다."""
-    padded = list(row) + [""] * max(0, COL_묶음내역 + 1 - len(row))
+    padded = list(row) + [""] * max(0, COL_인증업소 + 1 - len(row))
     return [padded[c] for c in SHEET_COLUMN_ORDER]
 
 COLOR_전세 = {"red": 0.996, "green": 0.910, "blue": 0.851}
@@ -1689,6 +1721,7 @@ def process_duplicate_listings(rows, alias, same_addr_info=None):
                 "원본명": {},
                 "묶음": is_group,
                 "가격별업소": {},
+                "인증가격별업소": {},
                 "정확층": "",
             }
 
@@ -1699,8 +1732,14 @@ def process_duplicate_listings(rows, alias, same_addr_info=None):
             # 원본 중개업소명 저장(빨간색 체크용)
             entry["원본명"][display_name] = raw_name
 
+        price_text = normalize(r[COL_가격] if len(r) > COL_가격 else "")
+        # 묶음 여부와 관계없이 집주인 인증 광고의 가격과 업소를 따로 남긴다.
+        if owner and price_text:
+            verified_names = entry["인증가격별업소"].setdefault(price_text, [])
+            if display_name and display_name not in verified_names:
+                verified_names.append(display_name)
+
         if is_group:
-            price_text = normalize(r[COL_가격] if len(r) > COL_가격 else "")
             names_for_price = entry["가격별업소"].setdefault(price_text, [])
             if display_name and display_name not in names_for_price:
                 names_for_price.append(display_name)
@@ -1715,7 +1754,7 @@ def process_duplicate_listings(rows, alias, same_addr_info=None):
         dup_count = max(1, len(names))
 
         # 길이 보정
-        while len(row) <= COL_묶음내역:
+        while len(row) <= COL_인증업소:
             row.append("")
 
         row[COL_가격변동] = ""
@@ -1724,6 +1763,22 @@ def process_duplicate_listings(rows, alias, same_addr_info=None):
         row[COL_중개업소] = ", ".join(names)
         row[COL_묶음가격] = ""
         row[COL_묶음내역] = ""
+        row[COL_인증가격] = ""
+        row[COL_인증업소] = ""
+
+        trade = row[COL_거래구분] if len(row) > COL_거래구분 else ""
+        show = (lambda p: p) if trade == "월세" else format_price_eok
+        verified = info["인증가격별업소"]
+        if verified:
+            verified_items = [
+                (show(price), verified[price])
+                for price in sorted(verified, key=_price_sort_value)
+            ]
+            row[COL_인증가격] = verified_items[0][0]
+            row[COL_인증업소] = (
+                format_group_detail(verified_items) if len(verified_items) >= 2
+                else ", ".join(verified_items[0][1])
+            )
 
         group_items = []
         if info["묶음"]:
@@ -1733,8 +1788,6 @@ def process_duplicate_listings(rows, alias, same_addr_info=None):
             if prices:
                 row[COL_가격] = prices[0]
             if len(prices) >= 2:
-                trade = row[COL_거래구분] if len(row) > COL_거래구분 else ""
-                show = (lambda p: p) if trade == "월세" else format_price_eok
                 row[COL_묶음가격] = f"{show(prices[0])}~{show(prices[-1])}"
                 # 가격이 싼 순서대로 (가격, 업소들)
                 group_items = [
@@ -1990,19 +2043,20 @@ def apply_styles_and_alignment(sheet_service, spreadsheet_id, sheet_id, infos, h
                     "fields": "userEnteredFormat.horizontalAlignment"
                 }
             })
-            requests.append({
-                "repeatCell": {
-                    "range": {
-                        "sheetId": sheet_id,
-                        "startRowIndex": header_row,
-                        "endRowIndex": header_row + row_count,
-                        "startColumnIndex": SHEET_COL_중복업소,
-                        "endColumnIndex": SHEET_COL_중복업소 + 1
-                    },
-                    "cell": {"userEnteredFormat": {"horizontalAlignment": "CENTER"}},
-                    "fields": "userEnteredFormat.horizontalAlignment"
-                }
-            })
+            for center_col in (SHEET_COL_인증가격, SHEET_COL_중복업소):
+                requests.append({
+                    "repeatCell": {
+                        "range": {
+                            "sheetId": sheet_id,
+                            "startRowIndex": header_row,
+                            "endRowIndex": header_row + row_count,
+                            "startColumnIndex": center_col,
+                            "endColumnIndex": center_col + 1
+                        },
+                        "cell": {"userEnteredFormat": {"horizontalAlignment": "CENTER"}},
+                        "fields": "userEnteredFormat.horizontalAlignment"
+                    }
+                })
 
         # ---------- batchUpdate 청크 실행 ----------
         if requests:
@@ -2060,7 +2114,7 @@ def process_real_estate_data(spreadsheet, worksheet, sheet_service, spreadsheet_
         last_row = len(values)
         print(f"마지막 행: {last_row}")
 
-        header_col_count = 23
+        header_col_count = 25
 
         # ✅ (통합) validCanonNames + knownCanonNames 포함
         alias = load_brokerage_alias_maps(sheet_service, spreadsheet_id)
@@ -2179,7 +2233,7 @@ async def main():
         "인증광고"
     ]
     # 개별 광고 행은 위 21열 그대로 두고, 정리 단계에서 채우는 열만 시트 헤더에 덧붙인다.
-    sheet_headers = to_sheet_layout(headers + ["묶음가격", "묶음내역"])
+    sheet_headers = to_sheet_layout(headers + ["묶음가격", "묶음내역", "인증가격", "인증업소"])
     # 2) 크롤링
     debug_log("=== 2단계: 크롤링 실행 ===", "STEP")
     results = []
