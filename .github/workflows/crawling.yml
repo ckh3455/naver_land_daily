@@ -16,13 +16,16 @@ concurrency:
 
 jobs:
   crawl-and-process:
-    runs-on: [self-hosted, windows]
+    runs-on: [self-hosted, windows, home]
     timeout-minutes: 60
 
     env:
       SPREADSHEET_ID: ${{ secrets.SPREADSHEET_ID }}
       PYTHONUTF8: "1"
       PYTHONIOENCODING: "utf-8"
+      NAVER_COLLECTION_MODE: "browser"
+      NAVER_CAPTURE_EXTENSION_ID: "mmljgocnhpgbdbfophocodcmlcdnfdkc"
+      BROWSER_CAPTURE_DIR: 'D:\OneDrive\office work\CHATGPT WORK-광고자동화\naver_land_daily\browser_capture_output'
       MIN_SUCCESSFUL_COMPLEXES: "21"  # 수집 23개 단지 중 최대 2곳 실패 허용
       MIN_TOTAL_PROPERTIES: "100"
       NAVER_SHARED_DRIVE_ID: "0APa-MWwUseXzUk9PVA"
@@ -96,14 +99,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $env:PYTHON_EXE -m unittest test_fin_land
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Chromium 확인
-        shell: powershell
-        run: |
-          & $env:PYTHON_EXE -m playwright install chromium
+          & $env:PYTHON_EXE -m unittest test_browser_capture
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: 새 네이버 API 한 단지 사전 검증
+      - name: Vivaldi 한 단지 실제 수집 사전 검증
         shell: powershell
         run: |
           & $env:PYTHON_EXE fin_land_smoke.py

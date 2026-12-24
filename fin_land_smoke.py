@@ -4,14 +4,14 @@ import json
 import os
 from pathlib import Path
 
-from fin_land import FinLandSession
+from browser_capture import collection_session
 
 
 async def main():
     summary = {'source': 'fin.land.naver.com', 'complex_id': '728',
                'published_to_sheet': False}
     try:
-        async with FinLandSession(channel=os.getenv('FIN_BROWSER_CHANNEL') or None) as session:
+        async with collection_session() as session:
             properties = await session.collect('728', '미성1차')
             if not properties:
                 raise RuntimeError('미성1차 수집 결과 0건')

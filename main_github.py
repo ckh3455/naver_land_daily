@@ -17,6 +17,7 @@ from google.oauth2 import service_account
 import traceback
 import urllib.parse
 from fin_land import FinLandSession, FinLandError, AccessDenied
+from browser_capture import collection_session
 
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
@@ -2161,7 +2162,7 @@ def process_real_estate_data(spreadsheet, worksheet, sheet_service, spreadsheet_
 # ====================================================================
 async def main():
     """새 사이트 수집 실패 시 기존 시트를 교체하지 않는다."""
-    session = FinLandSession()
+    session = collection_session()
     try:
         async with session:
             await _main_with_fin_session(session)

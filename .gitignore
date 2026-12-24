@@ -12,6 +12,9 @@ service_account.json
 
 # Generated output
 crawling_results.json
+browser_capture_output/
+fin_land_smoke.json
+diagnostic_fin/
 debug/
 *.xlsx
 *.csv

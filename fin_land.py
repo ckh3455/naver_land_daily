@@ -62,7 +62,7 @@ def legacy_article(article, group=None):
         'articleFeatureDesc': detail.get('articleFeatureDescription') or '',
         'realtorName': broker.get('brokerageName') or '',
         'realtorId': broker.get('realtorId') or '',
-        'cpName': broker.get('cpName') or broker.get('cpId') or '',
+        'cpName': broker.get('cpName') or broker.get('brokerName') or broker.get('cpId') or '',
         'articleConfirmYmd': (verify.get('articleConfirmDate') or '').replace('-', ''),
         'verificationTypeCode': verify.get('verificationType') or '',
         'photoCount': media.get('imageCount') or 0,
