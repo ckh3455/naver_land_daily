@@ -1,0 +1,42 @@
+{
+  "manifest_version": 3,
+  "name": "네이버 부동산 수집 전용 (크롬)",
+  "version": "2.0.0",
+  "description": "열린 네이버 부동산 화면의 매물 응답을 로컬 통계 처리기에 전달합니다.",
+  "permissions": [
+    "alarms",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://fin.land.naver.com/*",
+    "http://127.0.0.1:8769/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://fin.land.naver.com/*"
+      ],
+      "js": [
+        "observe.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://fin.land.naver.com/*"
+      ],
+      "js": [
+        "driver.js"
+      ],
+      "run_at": "document_start"
+    }
+  ],
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA4GZswfuP4dZ0/ZiSaOnJWhaENH7Cry+Qk5FduoAwG0vMZsT1K1lcRinaQNGzUcpro6RpC9Fx/+KYXaBESHCXv+Gs7K6kHW4g+TELf07tBPJ/5Ge+YLP9WCFN8FFd/faNumi46Q5JdyoWlxDg83Nd0okCFxpibwS2LfWt8JcnnQQn4OgvlkTZhnvFdwqPhbBect/uxwp0BomyoteDIBZBR/n6isj/tCvJpAXoGnDwLSulOjVeSZNE1ZDf5CrBrNU58qSe2MWQoGoo1xnO3QmmGaNKOX/eu3O3vo/p4vQ2X0TXZpTvHlm0r3b5SJ0uEjmpJpcwlWLoQ1y0NDEOnVRE7wIDAQAB"
+}

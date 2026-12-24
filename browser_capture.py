@@ -81,7 +81,7 @@ class BrowserCaptureSession:
 
             def allowed_origin(self):
                 origin = self.headers.get('Origin', '')
-                extension_id = os.getenv('NAVER_CAPTURE_EXTENSION_ID', 'mmljgocnhpgbdbfophocodcmlcdnfdkc')
+                extension_id = os.getenv('NAVER_CAPTURE_EXTENSION_ID', 'dnlbhdgepgkclgmpbjblfocpnpfdkpmg')
                 expected = 'chrome-extension://' + extension_id
                 if origin == expected:
                     return origin
@@ -151,6 +151,14 @@ class BrowserCaptureSession:
                             error = data.get('error')
                             try:
                                 if error:
+                                    # 네이버가 거절한 응답이 있으면 재시도 없이 전체를 중단한다.
+                                    for item in task['captures']:
+                                        try:
+                                            validate_capture(item, task['complex_id'])
+                                        except AccessDenied:
+                                            raise
+                                        except FinLandError:
+                                            pass
                                     raise FinLandError(str(error))
                                 properties = asyncio.run(validate_captured_pages(task['captures'], task['complex_id'], task['name']))
                                 if not properties:
@@ -192,6 +200,17 @@ class BrowserCaptureSession:
         temporary.replace(path)
 
     async def collect(self, complex_id, complex_name, collect_brokers=False):
+        try:
+            return await self._collect_once(complex_id, complex_name)
+        except AccessDenied:
+            raise
+        except FinLandError as exc:
+            # 네이버가 거절한 경우가 아닌 화면 정체·탭 닫힘만 한 번 다시 시도한다.
+            print(f'{complex_name} 1회 재시도: {exc}', flush=True)
+            await asyncio.sleep(3)
+            return await self._collect_once(complex_id, complex_name)
+
+    async def _collect_once(self, complex_id, complex_name):
         if not re.fullmatch(r'\d+', str(complex_id)):
             raise ValueError('잘못된 단지 번호')
         future = self.loop.create_future()
@@ -199,12 +218,12 @@ class BrowserCaptureSession:
                 'future': future, 'captures': []}
         with self.lock:
             self.task = task
-        print(f'Vivaldi 수집 대기: {complex_name} ({complex_id})', flush=True)
+        print(f'크롬 수집 대기: {complex_name} ({complex_id})', flush=True)
         try:
             return await asyncio.wait_for(future, self.timeout)
         except asyncio.TimeoutError as exc:
             self.save(task, [], '정상 브라우저 수집 시간 초과: 확장 기능과 브라우저 실행 상태를 확인하세요.')
-            raise BrowserCaptureUnavailable('Vivaldi 수집 시간 초과. 브라우저와 수집 확장 기능이 필요합니다.') from exc
+            raise BrowserCaptureUnavailable('수집용 크롬 시간 초과. 크롬 창과 수집 확장 기능이 필요합니다.') from exc
         finally:
             with self.lock:
                 if self.task is task:

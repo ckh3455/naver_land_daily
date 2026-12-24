@@ -1,3 +1,14 @@
+# 수집 전용 크롬 (현재 방식)
+
+- PC마다 `setup_chrome_collector.cmd`를 한 번 실행하고, 열린 크롬에 표시된 폴더를 확장으로 등록합니다.
+- 평소 크롬과 분리된 프로필(`%LOCALAPPDATA%\NaverLandDaily\ChromeProfile`)을 쓰며 로그인 때 자동으로 켜집니다.
+- 확장 ID는 manifest의 key로 고정되어 두 PC가 같습니다. PC별 ID 설정이 필요 없습니다.
+- 수집 창은 다른 창 뒤에 두어도 됩니다. 창을 닫으면 수집할 수 없습니다.
+- `chrome_extension`을 고치면 설정 파일을 다시 실행하고 chrome://extensions에서 새로고침합니다.
+- Actions에서 `test_only`를 켜고 실행하면 미성1차만 시험하고 시트에는 기록하지 않습니다.
+
+아래는 이전 Vivaldi 방식의 기록입니다.
+
 # 정상 Vivaldi를 이용한 일일 통계 수집
 
 GitHub Actions는 시간을 관리하고, 켜져 있는 로컬 Windows Runner가 작업을 수행합니다.

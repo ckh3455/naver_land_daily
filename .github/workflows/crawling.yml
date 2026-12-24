@@ -6,6 +6,11 @@ on:
     # PC가 꺼져 있으면 최대 24시간 대기하며, 부팅 후 Runner가 연결되는 즉시 실행됩니다.
     - cron: "0 18 * * *"
   workflow_dispatch:
+    inputs:
+      test_only:
+        description: "미성1차 한 단지만 시험 (시트·드라이브 기록 안 함)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -25,7 +30,7 @@ jobs:
       PYTHONUTF8: "1"
       PYTHONIOENCODING: "utf-8"
       NAVER_COLLECTION_MODE: "browser"
-      NAVER_CAPTURE_EXTENSION_ID: "mmljgocnhpgbdbfophocodcmlcdnfdkc"
+      NAVER_CAPTURE_EXTENSION_ID: "dnlbhdgepgkclgmpbjblfocpnpfdkpmg"
       MIN_SUCCESSFUL_COMPLEXES: "21"  # 수집 23개 단지 중 최대 2곳 실패 허용
       MIN_TOTAL_PROPERTIES: "100"
       NAVER_SHARED_DRIVE_ID: "0APa-MWwUseXzUk9PVA"
@@ -39,22 +44,9 @@ jobs:
       - name: 코드 체크아웃
         uses: actions/checkout@v4
 
-      - name: 이 PC의 Vivaldi 수집 설정 확인
+      - name: 수집 저장 위치 확인
         shell: powershell
         run: |
-          $runnerRoot = Split-Path (Split-Path $env:RUNNER_TEMP -Parent) -Parent
-          $configPath = Join-Path $runnerRoot 'naver_browser_config.json'
-          if (!(Test-Path -LiteralPath $configPath)) {
-            $configPath = Join-Path $env:LOCALAPPDATA 'NaverLandDaily\config.json'
-          }
-          if (Test-Path -LiteralPath $configPath) {
-            $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
-            if ($config.extension_id -notmatch '^[a-p]{32}$') {
-              throw '이 PC의 수집 확장 ID 설정이 올바르지 않습니다.'
-            }
-            "NAVER_CAPTURE_EXTENSION_ID=$($config.extension_id)" |
-              Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          }
           $captureDir = Join-Path (Split-Path $env:GITHUB_WORKSPACE -Parent) 'browser_capture_output'
           "BROWSER_CAPTURE_DIR=$captureDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           Write-Host "실행 PC: $env:COMPUTERNAME / Runner: $env:RUNNER_NAME"
@@ -122,13 +114,14 @@ jobs:
           & $env:PYTHON_EXE -m unittest test_browser_capture
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Vivaldi 한 단지 실제 수집 사전 검증
+      - name: 수집용 크롬 한 단지 실제 수집 사전 검증
         shell: powershell
         run: |
           & $env:PYTHON_EXE fin_land_smoke.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: 서비스 계정 키 생성
+        if: ${{ !inputs.test_only }}
         shell: powershell
         env:
           SERVICE_ACCOUNT_JSON: ${{ secrets.SERVICE_ACCOUNT_JSON }}
@@ -147,6 +140,7 @@ jobs:
           )
 
       - name: 크롤링·데이터 정리·공유 드라이브 보관
+        if: ${{ !inputs.test_only }}
         shell: powershell
         run: |
           & $env:PYTHON_EXE main_with_archive.py
