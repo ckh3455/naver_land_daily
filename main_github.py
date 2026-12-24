@@ -341,6 +341,7 @@ class AggressiveCardScroll:
         self.api_responses = []
         self.more_data = True
         self.collect_broker_details_enabled = collect_broker_details
+        self.last_status = None
 
     # --------------------------------------------------------------------
     # ✅ 접속(네트워크) 부분만 수정:
@@ -443,7 +444,8 @@ class AggressiveCardScroll:
         for i in range(1, attempts + 1):
             try:
                 debug_log(f"[GOTO] {url} (try {i}/{attempts})", "DEBUG")
-                await self.page.goto(url, wait_until=wait_until, timeout=timeout)
+                response = await self.page.goto(url, wait_until=wait_until, timeout=timeout)
+                self.last_status = response.status if response else None
                 return True
             except Exception as e:
                 last_err = e
@@ -451,6 +453,29 @@ class AggressiveCardScroll:
                 # 점진적 backoff
                 await asyncio.sleep(min(2 * i, 10))
         raise last_err
+
+    async def wait_for_listing_container(self, timeout=10000):
+        """매물 목록이 뜰 때까지 기다리고, 끝내 안 뜨면 원인을 알 수 있게 화면 상태를 남긴다."""
+        try:
+            await self.page.wait_for_selector(
+                '.item_list--article', state='attached', timeout=timeout
+            )
+            return True
+        except Exception:
+            pass
+        try:
+            title = await self.page.title()
+            text = await self.page.evaluate(
+                "() => (document.body?.innerText || '').replace(/\\s+/g, ' ').slice(0, 200)"
+            )
+        except Exception as e:
+            title, text = "", f"화면 읽기 실패: {e}"
+        debug_log(
+            f"매물 목록이 {timeout / 1000:.0f}초 안에 나타나지 않음 | "
+            f"HTTP {self.last_status} | 주소 {self.page.url} | 제목 '{title}' | 화면 '{text}'",
+            "ERROR"
+        )
+        return False
 
     async def navigate_to_complex_page(self):
         debug_log("=== 단지 페이지 이동 시작 ===", "STEP")
@@ -486,6 +511,7 @@ class AggressiveCardScroll:
                 )
             except:
                 pass
+            await self.wait_for_listing_container()
         except Exception as e:
             debug_log(f"페이지 로드 실패: {str(e)}", "ERROR")
             raise

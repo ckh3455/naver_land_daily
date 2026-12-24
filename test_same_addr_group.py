@@ -20,6 +20,45 @@ def _row(no, floor, area, price, broker):
 ALIAS = {"byName": {}, "byId": {}}
 
 
+class ListingContainerWaitTest(unittest.TestCase):
+    """목록이 안 뜰 때 원인(HTTP 상태·주소·제목·화면 글자)을 기록하는지 확인한다."""
+
+    class _Page:
+        url = "https://example.test/blocked"
+
+        def __init__(self, found):
+            self.found = found
+
+        async def wait_for_selector(self, *args, **kwargs):
+            if not self.found:
+                raise TimeoutError("없음")
+
+        async def title(self):
+            return "안내"
+
+        async def evaluate(self, script):
+            return "잠시 후 다시"
+
+    def _run(self, found):
+        import asyncio
+        from unittest import mock
+        crawler = mg.AggressiveCardScroll("1", "시험")
+        crawler.page = self._Page(found)
+        crawler.last_status = 429
+        with mock.patch.object(mg, "debug_log") as log:
+            result = asyncio.run(crawler.wait_for_listing_container(timeout=10))
+        return result, " ".join(str(c.args[0]) for c in log.call_args_list)
+
+    def test_container_found(self):
+        self.assertEqual(self._run(True), (True, ""))
+
+    def test_missing_container_logs_page_state(self):
+        found, message = self._run(False)
+        self.assertFalse(found)
+        for part in ("HTTP 429", "example.test/blocked", "안내", "잠시 후 다시"):
+            self.assertIn(part, message)
+
+
 class SameAddrGroupTest(unittest.TestCase):
     def test_naver_group_merges_different_floor_and_price(self):
         info = {
