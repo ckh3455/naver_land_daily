@@ -16,7 +16,8 @@ concurrency:
 
 jobs:
   crawl-and-process:
-    runs-on: [self-hosted, windows, home]
+    # 두 PC 중 온라인인 Windows Runner 한 대가 이 작업을 받습니다.
+    runs-on: [self-hosted, windows]
     timeout-minutes: 60
 
     env:
@@ -25,7 +26,7 @@ jobs:
       PYTHONIOENCODING: "utf-8"
       NAVER_COLLECTION_MODE: "browser"
       NAVER_CAPTURE_EXTENSION_ID: "mmljgocnhpgbdbfophocodcmlcdnfdkc"
-      BROWSER_CAPTURE_DIR: 'D:\OneDrive\office work\CHATGPT WORK-광고자동화\naver_land_daily\browser_capture_output'
+      BROWSER_CAPTURE_DIR: '${{ runner.workspace }}\browser_capture_output'
       MIN_SUCCESSFUL_COMPLEXES: "21"  # 수집 23개 단지 중 최대 2곳 실패 허용
       MIN_TOTAL_PROPERTIES: "100"
       NAVER_SHARED_DRIVE_ID: "0APa-MWwUseXzUk9PVA"
@@ -38,6 +39,20 @@ jobs:
     steps:
       - name: 코드 체크아웃
         uses: actions/checkout@v4
+
+      - name: 이 PC의 Vivaldi 수집 설정 확인
+        shell: powershell
+        run: |
+          $configPath = Join-Path $env:LOCALAPPDATA 'NaverLandDaily\config.json'
+          if (Test-Path -LiteralPath $configPath) {
+            $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
+            if ($config.extension_id -notmatch '^[a-p]{32}$') {
+              throw '이 PC의 수집 확장 ID 설정이 올바르지 않습니다.'
+            }
+            "NAVER_CAPTURE_EXTENSION_ID=$($config.extension_id)" |
+              Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          }
+          Write-Host "실행 PC: $env:COMPUTERNAME / Runner: $env:RUNNER_NAME"
 
       - name: Python 환경 확인
         shell: powershell

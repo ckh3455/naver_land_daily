@@ -31,5 +31,22 @@ Runner가 서비스 계정으로 실행돼도 같은 PC의 로그인된 Vivaldi�
 제거: Vivaldi 확장 관리 화면에서 삭제하면 됩니다.
 로컬 연결기는 통계 작업이 실행되는 동안에만 켜지고 루프백 주소에만 바인딩합니다.
 
-운영 워크플로우는 [self-hosted, windows, home] 라벨의 규호의홈PC 한 대에 고정합니다. SPECIALONE 실행기는 이 작업을 받지 않습니다. 예약은 한국 시간 매일 오전 3시입니다.
+운영 워크플로우는 [self-hosted, windows] 라벨로 집·사무실 중 온라인인 Runner 한 대에서 실행합니다.
+같은 예약 작업이 두 PC에서 각각 실행되지는 않습니다. 둘 다 온라인이면 GitHub가 한 대를 배정합니다.
+예약은 한국 시간 매일 오전 3시입니다. PC가 꺼져 있으면 실행기가 연결될 때까지 대기합니다(최대 24시간).
+두 PC 모두 Windows 로그인과 Vivaldi 실행이 필요합니다. 화면 잠금 중에는 브라우저 동작이 느려질 수 있습니다.
 2026-12-25 실제 Vivaldi 검증: 미성1차 목록 66개, 개별 광고 96건 전체 수집 성공.
+
+## 사무실 PC 최초 연결
+
+1. 동기화된 저장소 폴더에서 PowerShell로 `./setup_browser_pc.ps1`을 실행합니다.
+2. 열린 Vivaldi 확장 관리에서 개발자 모드를 켜고 ‘압축해제된 확장 프로그램 로드’로 표시된 `browser_extension` 폴더를 선택합니다.
+3. 확장 ID가 스크립트에 표시된 ID와 다르면 `./setup_browser_pc.ps1 -ExtensionId 표시된ID -ConfigureOnly`를 실행합니다.
+4. GitHub 저장소의 기존 SPECIALONE Runner가 온라인인지 확인합니다.
+
+설정 도구는 해당 PC의 LocalAppData/NaverLandDaily/config.json에 확장 ID를 저장하고,
+현재 Windows 사용자의 로그인 시작 프로그램에 Vivaldi를 등록합니다. 비밀번호나 쿠키는 읽지 않습니다.
+집 PC는 이미 연결했습니다. 사무실 PC는 오프라인이므로 최초 설치를 아직 확인하지 못했습니다.
+원본 응답은 각 Runner 작업 폴더의 browser_capture_output에 저장됩니다.
+확장 파일을 수정한 경우 실행 중인 수집이 끝난 뒤 Vivaldi 확장 관리에서 새로고침하세요.
+수집 탭은 백그라운드 제한을 피하기 위해 앞으로 열립니다.
