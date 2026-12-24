@@ -12,7 +12,7 @@ async function poll() {
     const current = (await chrome.storage.session.get('active')).active;
     if (current?.task_id === task.task_id) return;
     await chrome.storage.session.set({active: {...task, tab_id: null}});
-    const tab = await chrome.tabs.create({url: 'https://fin.land.naver.com/complexes/' + task.complex_id, active: false});
+    const tab = await chrome.tabs.create({url: 'https://fin.land.naver.com/complexes/' + task.complex_id, active: true});
     await chrome.storage.session.set({active: {...task, tab_id: tab.id}});
     await status(task.complex_name + ' 수집 중');
   } catch (error) {
@@ -30,7 +30,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   (async () => {
     if (message.type === 'POLL') { await poll(); return {ok: true}; }
     const active = (await chrome.storage.session.get('active')).active;
-    if (!active || active.tab_id !== sender.tab?.id) return {active: false};
+    if (!active || active.tab_id !== sender.tab?.id) return {active: true};
     if (message.type === 'HELLO') return {active: true, complex_id: active.complex_id, task_id: active.task_id};
     if (message.type === 'PAGE') return await post('/page', active, {capture: message.capture});
     if (message.type === 'DONE') {
