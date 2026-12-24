@@ -45,6 +45,42 @@ class SameAddrGroupTest(unittest.TestCase):
         self.assertEqual(result[1][mg.COL_중개업소], "형제")
         self.assertEqual(result[1][mg.COL_묶음가격], "")
 
+    def test_owner_verified_price_and_broker_are_recorded(self):
+        info = {str(n): {"count": 4, "min": "55억", "max": "65억"} for n in range(1, 5)}
+        rows = [
+            _row("1", "9/14", "156/144m²", "55억", "반포"),
+            _row("2", "9/14", "156/144m²", "55억", "케빈"),
+            _row("3", "9/14", "156/144m²", "59억", "딥블루"),
+            _row("4", "9/14", "156/144m²", "65억", "아산"),
+        ]
+        rows[0][mg.COL_집주인] = "집주인"
+        rows[2][mg.COL_집주인] = "집주인"
+        row = mg.process_duplicate_listings(rows, ALIAS, info)["finalDataRows"][0]
+        self.assertEqual(row[mg.COL_인증가격], "55")
+        self.assertEqual(row[mg.COL_인증업소], "55 반포 / 59 딥블루")
+
+    def test_cheapest_price_is_not_verified_when_only_higher_ad_is(self):
+        info = {str(n): {"count": 2, "min": "77억", "max": "90억"} for n in (1, 2)}
+        rows = [
+            _row("1", "7/13", "202/183m²", "77억", "야베스"),
+            _row("2", "7/13", "202/183m²", "90억", "수달"),
+        ]
+        rows[1][mg.COL_집주인] = "집주인"
+        row = mg.process_duplicate_listings(rows, ALIAS, info)["finalDataRows"][0]
+        self.assertEqual(row[mg.COL_가격], "77억")
+        self.assertEqual(row[mg.COL_인증가격], "90")
+        self.assertEqual(row[mg.COL_인증업소], "수달")
+
+    def test_unverified_and_single_ads(self):
+        rows = [
+            _row("1", "5/14", "163/153m²", "53억 8,000", "하나"),
+            _row("2", "고/14", "163/153m²", "60억", "구정"),
+        ]
+        rows[0][mg.COL_집주인] = "집주인"
+        out = mg.process_duplicate_listings(rows, ALIAS, {})["finalDataRows"]
+        self.assertEqual((out[0][mg.COL_인증가격], out[0][mg.COL_인증업소]), ("53.8", "하나"))
+        self.assertEqual((out[1][mg.COL_인증가격], out[1][mg.COL_인증업소]), ("", ""))
+
     def test_same_price_group_has_no_range(self):
         info = {
             "1": {"count": 2, "min": "100억", "max": "100억"},
@@ -86,17 +122,17 @@ class SameAddrGroupTest(unittest.TestCase):
             "단지명", "거래구분", "동", "층수", "면적", "가격", "가격변동", "중복업소",
             "중개업소", "중개업소ID", "등록일자", "방향", "특기사항", "제공", "집주인",
             "직거래", "사진 유무", "경도", "위도", "매물번호", "인증광고",
-            "묶음가격", "묶음내역",
+            "묶음가격", "묶음내역", "인증가격", "인증업소",
         ]
         out = mg.to_sheet_layout(headers)
         self.assertEqual(out, [
             "단지명", "거래구분", "동", "층수", "면적", "가격", "묶음가격", "묶음내역",
-            "중개업소", "등록일자", "중복업소", "방향", "특기사항", "제공", "집주인",
+            "인증가격", "인증업소", "중개업소", "등록일자", "중복업소", "방향", "특기사항", "제공", "집주인",
             "직거래", "사진 유무", "경도", "위도", "매물번호", "인증광고", "중개업소ID",
         ])
         self.assertNotIn("가격변동", out)
-        # 묶음 열이 없는 21열 줄도 같은 22열로 맞춰진다
-        self.assertEqual(len(mg.to_sheet_layout(headers[:21])), 22)
+        # 묶음 열이 없는 21열 줄도 같은 24열로 맞춰진다
+        self.assertEqual(len(mg.to_sheet_layout(headers[:21])), 24)
 
     def test_price_is_written_in_eok(self):
         self.assertEqual(mg.format_price_eok("36억 9,000"), "36.9")
