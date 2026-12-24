@@ -32,6 +32,15 @@ async def on_response(r):
     if r.status in (403, 429):
         refused.append(f"{r.status} {p.hostname}{p.path}")
         print("거절", refused[-1])
+    api = "api" in p.path
+    if api or r.status >= 400 or r.request.resource_type == "document":
+        print(f"[상태] {r.status} {r.request.method} {p.hostname}{p.path} 형식={r.headers.get('content-type')}"
+              f" 다음주소={(r.headers.get('location') or '')[:120]}")
+    if api and r.status >= 400:
+        try:
+            print("  본문:", (await r.text())[:400])
+        except Exception as e:
+            print("  본문 못 읽음:", str(e)[:100])
     if "json" not in (r.headers.get("content-type") or ""):
         return
     try:
@@ -64,6 +73,9 @@ async def main():
         try:
             page = await browser.new_page(viewport={"width": 1600, "height": 1000}, locale="ko-KR")
             page.on("response", on_response)
+            page.on("requestfailed", lambda q: print("[실패]", q.failure, q.url[:160]) if "land.naver.com" in q.url else None)
+            page.on("console", lambda m: print("[콘솔]", m.type, m.text[:300]) if m.type == "error" else None)
+            page.on("pageerror", lambda e: print("[화면오류]", str(e)[:300]))
             page.on("framenavigated", lambda f: print("이동:", f.url[:300]) if f == page.main_frame else None)
             resp = await page.goto(URL, wait_until="domcontentloaded", timeout=60000)
             print("첫 응답:", resp.status if resp else None, resp.url if resp else None)
