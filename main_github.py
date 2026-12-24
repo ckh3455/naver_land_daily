@@ -16,6 +16,7 @@ import gspread
 from google.oauth2 import service_account
 import traceback
 import urllib.parse
+from fin_land import FinLandSession, FinLandError, AccessDenied
 
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
@@ -859,7 +860,7 @@ def format_property_data(property_data):
     trade_type = raw_data.get('tradeTypeName', '')
     price = raw_data.get('dealOrWarrantPrc', '')
 
-    if trade_type == '월세':
+    if trade_type in ('월세', '단기임대'):
         deposit = raw_data.get('dealOrWarrantPrc', '')
         monthly = raw_data.get('rentPrc', '')
         if deposit and monthly:
@@ -2159,6 +2160,21 @@ def process_real_estate_data(spreadsheet, worksheet, sheet_service, spreadsheet_
 # 메인 실행 함수
 # ====================================================================
 async def main():
+    """새 사이트 수집 실패 시 기존 시트를 교체하지 않는다."""
+    session = FinLandSession()
+    try:
+        async with session:
+            await _main_with_fin_session(session)
+    except Exception as exc:
+        with open('crawling_results.json', 'w', encoding='utf-8') as f:
+            json.dump({'status': 'error', 'error': str(exc),
+                       'published_to_sheet': None if session.sheet_write_started else False,
+                       'sheet_write_started': session.sheet_write_started,
+                       'source': 'fin.land.naver.com'}, f, ensure_ascii=False, indent=2)
+        raise
+
+
+async def _main_with_fin_session(session):
     """메인 실행 함수 - 크롤링 + 데이터 정리"""
     print("\n" + "="*70)
     print("🚀 네이버 부동산 크롤러 + 데이터 정리 통합 실행")
@@ -2209,14 +2225,16 @@ async def main():
         debug_log(f"{'#'*70}", "STEP")
 
         complex_start_time = time.time()
-        crawler = AggressiveCardScroll(
-            complex_info['id'],
-            complex_info['name'],
-            collect_broker_details=(
-                complex_info["name"] in APGUJEONG_COMPLEX_NAMES
-            )
-        )
-        result = await crawler.run()
+        try:
+            properties = await session.collect(
+                complex_info['id'], complex_info['name'],
+                collect_brokers=complex_info['name'] in APGUJEONG_COMPLEX_NAMES)
+            result = {'properties': properties, 'property_count': len(properties)}
+        except AccessDenied:
+            raise
+        except FinLandError as exc:
+            # 부분 수집은 성공 단지 수로 세지 않는다.
+            result = {'properties': [], 'property_count': 0, 'error': str(exc)}
         complex_duration = time.time() - complex_start_time
 
         if 'error' in result or result.get('property_count', 0) <= 0:
@@ -2324,6 +2342,7 @@ async def main():
         )
 
     debug_log("수집 검증 통과. 기존 시트를 교체합니다.", "SUCCESS")
+    session.sheet_write_started = True
     worksheet.clear()
     worksheet.append_row(sheet_headers)
     # API 요청 수를 줄이기 위해 단지별 쓰기 대신 최대 500행씩 일괄 기록
