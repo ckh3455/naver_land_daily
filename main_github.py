@@ -339,6 +339,7 @@ class AggressiveCardScroll:
         self.unique_article_nos = set()
         self.page = None
         self.api_responses = []
+        self.access_error = None
         self.more_data = True
         self.collect_broker_details_enabled = collect_broker_details
 
@@ -391,6 +392,11 @@ class AggressiveCardScroll:
 
     async def handle_response(self, response):
         url = response.url
+        host = urllib.parse.urlsplit(url).hostname or ''
+        if (host in ('new.land.naver.com', 'fin.land.naver.com')
+                and response.status in (403, 429)):
+            self.access_error = f"네이버 요청 거절: HTTP {response.status} ({urllib.parse.urlsplit(url).path})"
+            return
         if 'api/articles/complex' in url and 'page=' in url:
             try:
                 data = await response.json()
@@ -459,6 +465,15 @@ class AggressiveCardScroll:
             await self._goto_with_retry(self.base_url, wait_until='domcontentloaded', timeout=60000, attempts=5)
 
             await asyncio.sleep(1.5)
+            if self.access_error:
+                raise RuntimeError(self.access_error)
+            final_url = self.page.url
+            final_host = urllib.parse.urlsplit(final_url).hostname
+            if final_host != 'new.land.naver.com':
+                raise RuntimeError(
+                    f"네이버 부동산 주소/화면 변경: {final_url}. "
+                    "새 매물 API와 화면 구조 검증이 필요합니다."
+                )
             debug_log("상세매물검색 버튼 클릭 시도...", "DEBUG")
             try:
                 clicked = await self.page.evaluate("""
