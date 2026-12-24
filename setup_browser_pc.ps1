@@ -1,7 +1,8 @@
 param(
     [ValidatePattern('^[a-p]{32}$')]
     [string]$ExtensionId = 'mmljgocnhpgbdbfophocodcmlcdnfdkc',
-    [switch]$ConfigureOnly
+    [switch]$ConfigureOnly,
+    [string]$RunnerPath
 )
 $ErrorActionPreference = 'Stop'
 $extensionPath = Join-Path $PSScriptRoot 'browser_extension'
@@ -18,6 +19,26 @@ New-Item -ItemType Directory -Path $configDir -Force | Out-Null
 $config = @{ extension_id=$ExtensionId; extension_path=$extensionPath }
 [IO.File]::WriteAllText((Join-Path $configDir 'config.json'),
     ($config | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
+# Runner 서비스 계정이 로그인 사용자와 달라도 같은 설정을 읽도록 설치 폴더에도 저장합니다.
+$runnerCandidates = if ($RunnerPath) { @((Get-Item -LiteralPath $RunnerPath)) } else {
+    @(foreach ($root in @('C:\', 'D:\', $env:USERPROFILE)) {
+        Get-ChildItem -LiteralPath $root -Directory -Filter '*runner*' -ErrorAction SilentlyContinue
+    })
+}
+$configuredRunners = 0
+foreach ($candidate in $runnerCandidates) {
+    $metadataPath = Join-Path $candidate.FullName '.runner'
+    if (!(Test-Path -LiteralPath $metadataPath)) { continue }
+    $metadata = Get-Content -LiteralPath $metadataPath -Raw | ConvertFrom-Json
+    if ($metadata.gitHubUrl.TrimEnd('/') -ne 'https://github.com/ckh3455/naver_land_daily') { continue }
+    [IO.File]::WriteAllText((Join-Path $candidate.FullName 'naver_browser_config.json'),
+        ($config | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
+    Write-Host "Runner 연결 설정: $($candidate.FullName)"
+    $configuredRunners++
+}
+if (!$configuredRunners) {
+    Write-Warning 'Runner 설치 폴더를 찾지 못했습니다. -RunnerPath 실제Runner폴더 옵션으로 다시 실행하세요.'
+}
 # 사용자가 Windows에 로그인하면 정상 Vivaldi를 실행합니다.
 New-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' `
     -Name 'NaverLandDailyVivaldi' -Value ('"' + $vivaldi + '"') `

@@ -43,7 +43,11 @@ jobs:
       - name: 이 PC의 Vivaldi 수집 설정 확인
         shell: powershell
         run: |
-          $configPath = Join-Path $env:LOCALAPPDATA 'NaverLandDaily\config.json'
+          $runnerRoot = Split-Path (Split-Path $env:RUNNER_TEMP -Parent) -Parent
+          $configPath = Join-Path $runnerRoot 'naver_browser_config.json'
+          if (!(Test-Path -LiteralPath $configPath)) {
+            $configPath = Join-Path $env:LOCALAPPDATA 'NaverLandDaily\config.json'
+          }
           if (Test-Path -LiteralPath $configPath) {
             $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
             if ($config.extension_id -notmatch '^[a-p]{32}$') {

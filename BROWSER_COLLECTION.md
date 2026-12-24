@@ -46,6 +46,8 @@ Runner가 서비스 계정으로 실행돼도 같은 PC의 로그인된 Vivaldi�
 
 설정 도구는 해당 PC의 LocalAppData/NaverLandDaily/config.json에 확장 ID를 저장하고,
 현재 Windows 사용자의 로그인 시작 프로그램에 Vivaldi를 등록합니다. 비밀번호나 쿠키는 읽지 않습니다.
+해당 저장소의 Runner 설치 폴더에도 naver_browser_config.json을 저장하므로 서비스 계정이 달라도 연결됩니다.
+Runner 자동 탐색에 실패하면 `./setup_browser_pc.ps1 -RunnerPath 실제Runner폴더 -ConfigureOnly`로 지정합니다.
 집 PC는 이미 연결했습니다. 사무실 PC는 오프라인이므로 최초 설치를 아직 확인하지 못했습니다.
 원본 응답은 각 Runner 작업 폴더의 browser_capture_output에 저장됩니다.
 확장 파일을 수정한 경우 실행 중인 수집이 끝난 뒤 Vivaldi 확장 관리에서 새로고침하세요.
