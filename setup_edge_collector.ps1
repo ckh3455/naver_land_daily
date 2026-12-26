@@ -1,4 +1,4 @@
-﻿# 네이버 수집 전용 엣지 설정 (크롬을 주 브라우저로 쓰는 PC에서 한 번 실행)
+﻿# 네이버 수집 전용 엣지 설정 (PC마다 한 번 실행)
 $ErrorActionPreference = 'Stop'
 $source = Join-Path $PSScriptRoot 'chrome_extension'
 if (!(Test-Path -LiteralPath (Join-Path $source 'manifest.json'))) { throw 'chrome_extension 폴더가 이 파일 옆에 없습니다. 압축을 모두 푼 뒤 실행하세요.' }
@@ -12,6 +12,18 @@ if (!$edge) { throw '마이크로소프트 엣지가 설치되어 있지 않습�
 $base = Join-Path $env:LOCALAPPDATA 'NaverLandDaily'
 $extension = Join-Path $base 'chrome_extension'
 $userData = Join-Path $base 'EdgeProfile'
+
+# 이전 수집용 크롬을 정리한다. 수집 전용 프로필로 켜진 크롬만 닫으며 평소 쓰는 크롬은 건드리지 않는다.
+$oldProfile = Join-Path $base 'ChromeProfile'
+$oldLink = Join-Path ([Environment]::GetFolderPath('Startup')) 'NaverLandDailyChrome.lnk'
+if (Test-Path -LiteralPath $oldLink) {
+    Remove-Item -LiteralPath $oldLink
+    Write-Host '수집용 크롬의 자동 실행을 해제했습니다.'
+}
+Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" |
+    Where-Object { $_.CommandLine -and $_.CommandLine.Contains($oldProfile) } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+
 New-Item -ItemType Directory -Path $extension -Force | Out-Null
 Copy-Item -Path (Join-Path $source '*') -Destination $extension -Recurse -Force
 
@@ -27,13 +39,6 @@ $link.TargetPath = $edge
 $link.Arguments = $edgeArgs
 $link.Description = '네이버 부동산 수집 전용 엣지'
 $link.Save()
-
-# 예전에 수집용 크롬을 설정했다면 두 브라우저가 작업을 나눠 갖지 않도록 자동 실행만 해제한다.
-$oldLink = Join-Path ([Environment]::GetFolderPath('Startup')) 'NaverLandDailyChrome.lnk'
-if (Test-Path -LiteralPath $oldLink) {
-    Remove-Item -LiteralPath $oldLink
-    Write-Warning '수집용 크롬의 자동 실행을 해제했습니다. 열려 있는 수집용 크롬 창은 닫아 주세요.'
-}
 
 Set-Clipboard -Value $extension
 Start-Process -FilePath $edge -ArgumentList ($edgeArgs + ' edge://extensions')

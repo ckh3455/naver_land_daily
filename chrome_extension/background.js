@@ -11,6 +11,8 @@ async function openTab(url) {
   return created.tabs[0];
 }
 async function poll() {
+  // 수집은 엣지에서만 한다. 크롬·비발디에 이 확장이 남아 있어도 작업을 받지 않는다.
+  if (!navigator.userAgent.includes('Edg/')) { await status('이 브라우저에서는 수집하지 않습니다. 수집 전용 엣지를 사용하세요.'); return; }
   if (busy) return;
   busy = true;
   let connected = false;

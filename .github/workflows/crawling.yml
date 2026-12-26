@@ -114,7 +114,7 @@ jobs:
           & $env:PYTHON_EXE -m unittest test_browser_capture
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: 수집용 크롬 한 단지 실제 수집 사전 검증
+      - name: 수집용 엣지 한 단지 실제 수집 사전 검증
         shell: powershell
         run: |
           & $env:PYTHON_EXE fin_land_smoke.py

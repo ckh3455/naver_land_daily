@@ -218,12 +218,12 @@ class BrowserCaptureSession:
                 'future': future, 'captures': []}
         with self.lock:
             self.task = task
-        print(f'크롬 수집 대기: {complex_name} ({complex_id})', flush=True)
+        print(f'엣지 수집 대기: {complex_name} ({complex_id})', flush=True)
         try:
             return await asyncio.wait_for(future, self.timeout)
         except asyncio.TimeoutError as exc:
             self.save(task, [], '정상 브라우저 수집 시간 초과: 확장 기능과 브라우저 실행 상태를 확인하세요.')
-            raise BrowserCaptureUnavailable('수집용 크롬 시간 초과. 크롬 창과 수집 확장 기능이 필요합니다.') from exc
+            raise BrowserCaptureUnavailable('수집용 엣지 시간 초과. 엣지 창과 수집 확장 기능이 필요합니다.') from exc
         finally:
             with self.lock:
                 if self.task is task:

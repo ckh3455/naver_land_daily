@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "네이버 부동산 수집 전용 (크롬)",
-  "version": "2.0.0",
+  "name": "네이버 부동산 수집 전용 (엣지)",
+  "version": "2.1.0",
   "description": "열린 네이버 부동산 화면의 매물 응답을 로컬 통계 처리기에 전달합니다.",
   "permissions": [
     "alarms",
