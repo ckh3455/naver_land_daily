@@ -1,6 +1,7 @@
 # 수집 전용 크롬 (현재 방식)
 
 - PC마다 `setup_chrome_collector.cmd`를 한 번 실행하고, 열린 크롬에 표시된 폴더를 확장으로 등록합니다.
+- 크롬을 주 브라우저로 쓰는 PC(사무실)는 대신 `setup_edge_collector.cmd`를 실행합니다. 확장과 ID는 같아 워크플로우 설정은 그대로입니다. 한 PC에는 둘 중 하나만 설정합니다.
 - 평소 크롬과 분리된 프로필(`%LOCALAPPDATA%\NaverLandDaily\ChromeProfile`)을 쓰며 로그인 때 자동으로 켜집니다.
 - 확장 ID는 manifest의 key로 고정되어 두 PC가 같습니다. PC별 ID 설정이 필요 없습니다.
 - 수집 창은 다른 창 뒤에 두어도 됩니다. 창을 닫으면 수집할 수 없습니다.
